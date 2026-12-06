@@ -83,10 +83,10 @@ func TestMigrationsAndInvariants(t *testing.T) {
 	})
 
 	t.Run("schema check reports expected version", func(t *testing.T) {
-		if err := db.SchemaCheck(pool, 7).Run(ctx); err != nil {
+		if err := db.SchemaCheck(pool, 8).Run(ctx); err != nil {
 			t.Fatalf("SchemaCheck: %v", err)
 		}
-		if err := db.SchemaCheck(pool, 8).Run(ctx); err == nil {
+		if err := db.SchemaCheck(pool, 9).Run(ctx); err == nil {
 			t.Fatal("SchemaCheck with wrong expected version should fail")
 		}
 	})
@@ -281,7 +281,7 @@ func TestMigrationsAndInvariants(t *testing.T) {
 			{"payments_distinct_banks", `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency) VALUES ('c1', $1, $1, 100, 'INR')`},
 			{"payments_amount_positive", `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency) VALUES ('c2', $1, $2, 0, 'INR')`},
 			{"payments_priority_range", `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency, priority) VALUES ('c3', $1, $2, 100, 'INR', 6)`},
-			{"payments_status_valid", `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency, status) VALUES ('c4', $1, $2, 100, 'INR', 'PAID')`},
+			{"payments_initial_status", `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency, status) VALUES ('c4', $1, $2, 100, 'INR', 'QUEUED')`},
 			{"payments_currency_format", `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency) VALUES ('c5', $1, $2, 100, 'inr')`},
 		}
 		for _, c := range cases {
@@ -364,9 +364,15 @@ func newFixture(t *testing.T, pool *pgxpool.Pool) fixture {
 			t.Fatal(err)
 		}
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency, status)
-		VALUES ($1, $2, $3, $4, 'INR', 'QUEUED') RETURNING id`, f.externalRef, f.payerBank, f.payeeBank, f.amount).Scan(&f.payment); err != nil {
+	// Payments must start at RECEIVED (migration 000008) and follow the graph.
+	if err := pool.QueryRow(ctx, `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency)
+		VALUES ($1, $2, $3, $4, 'INR') RETURNING id`, f.externalRef, f.payerBank, f.payeeBank, f.amount).Scan(&f.payment); err != nil {
 		t.Fatal(err)
+	}
+	for _, status := range []string{"VALIDATED", "QUEUED"} {
+		if _, err := pool.Exec(ctx, `UPDATE payments SET status = $2 WHERE id = $1`, f.payment, status); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return f
 }

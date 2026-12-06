@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/clearset/backend/internal/api"
 	"github.com/clearset/backend/internal/health"
 )
 
@@ -40,7 +41,7 @@ type readyResponse struct {
 // It deliberately does not touch the database, so a database outage does not
 // cause an orchestrator to restart a healthy API process.
 func (h *healthHandler) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, healthResponse{Status: "ok", Service: serviceName, Simulated: true})
+	api.WriteJSON(w, http.StatusOK, healthResponse{Status: "ok", Service: serviceName, Simulated: true})
 }
 
 // ready is a readiness probe: dependencies are reachable and the schema is at
@@ -73,5 +74,5 @@ func (h *healthHandler) ready(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.Checks[c.Name] = checkResult{Status: "ok"}
 	}
-	writeJSON(w, status, resp)
+	api.WriteJSON(w, status, resp)
 }

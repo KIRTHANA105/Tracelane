@@ -2,37 +2,73 @@
 // BACKEND_URL is read at request time (not baked in at build time like
 // next.config rewrites), so the same image works in Docker and locally, and the
 // backend address is never exposed to the browser. No CORS needed.
+//
+// Every method is forwarded so the backend stays the single authority on
+// routing: an unsupported method gets the backend's JSON 405, not a Next.js one.
 import type { NextRequest } from "next/server";
 
-const TIMEOUT_MS = 5000;
+const TIMEOUT_MS = 10_000;
+const MAX_BODY_BYTES = 64 * 1024; // same limit as the Go backend
+
+// Only these headers cross the proxy. Cookies and auth headers are not forwarded yet.
+const FORWARD_REQUEST_HEADERS = ["accept", "content-type", "idempotency-key"];
+const FORWARD_RESPONSE_HEADERS = ["content-type", "location", "allow", "idempotency-replayed"];
+
+type Ctx = RouteContext<"/api/v1/[...path]">;
 
 function backendURL(): string {
   return (process.env.BACKEND_URL ?? "http://localhost:8080").replace(/\/+$/, "");
 }
 
-export async function GET(request: NextRequest, ctx: RouteContext<"/api/v1/[...path]">) {
+function errorResponse(status: number, code: string, message: string): Response {
+  return Response.json({ error: { code, message } }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+async function forward(request: NextRequest, ctx: Ctx): Promise<Response> {
   const { path } = await ctx.params;
   const target = `${backendURL()}/api/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
+  const headers = new Headers();
+  for (const name of FORWARD_REQUEST_HEADERS) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+
+  let body: ArrayBuffer | undefined;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (declared > MAX_BODY_BYTES) {
+      return errorResponse(413, "request_too_large", `request body must not exceed ${MAX_BODY_BYTES} bytes`);
+    }
+    body = await request.arrayBuffer();
+    if (body.byteLength > MAX_BODY_BYTES) {
+      return errorResponse(413, "request_too_large", `request body must not exceed ${MAX_BODY_BYTES} bytes`);
+    }
+  }
+
   try {
     const upstream = await fetch(target, {
-      method: "GET",
-      headers: { Accept: "application/json" },
+      method: request.method,
+      headers,
+      body,
       cache: "no-store",
+      redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: {
-        "Content-Type": upstream.headers.get("Content-Type") ?? "application/json",
-        "Cache-Control": "no-store",
-      },
-    });
+    const responseHeaders = new Headers({ "Cache-Control": "no-store" });
+    for (const name of FORWARD_RESPONSE_HEADERS) {
+      const value = upstream.headers.get(name);
+      if (value !== null) responseHeaders.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch (err) {
-    console.error("backend proxy error", { target, error: String(err) });
-    return Response.json(
-      { error: { code: "backend_unreachable", message: "The ClearSet backend could not be reached." } },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
-    );
+    console.error("backend proxy error", { method: request.method, target, error: String(err) });
+    return errorResponse(502, "backend_unreachable", "The ClearSet backend could not be reached.");
   }
 }
+
+export const GET = forward;
+export const POST = forward;
+export const PATCH = forward;
+export const PUT = forward;
+export const DELETE = forward;

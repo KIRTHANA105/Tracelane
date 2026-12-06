@@ -113,11 +113,49 @@ func TestReadyRunsChecksConcurrently(t *testing.T) {
 	}
 }
 
-func TestHealthRejectsWrongMethod(t *testing.T) {
+func TestWrongMethodIsJSON405WithAllowHeader(t *testing.T) {
 	h := NewRouter(quietLogger(), nil)
-	rec, _ := do(t, h, http.MethodPost, "/api/v1/health")
+	rec, body := do(t, h, http.MethodPost, "/api/v1/health")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("Content-Type = %q, want JSON; body %q", rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	if allow := rec.Header().Get("Allow"); !strings.Contains(allow, "GET") {
+		t.Errorf("Allow header = %q, want it to list GET", allow)
+	}
+	if body["error"].(map[string]any)["code"] != "method_not_allowed" {
+		t.Errorf("unexpected body: %v", body)
+	}
+}
+
+func TestUnknownPathIsJSON404(t *testing.T) {
+	h := NewRouter(quietLogger(), nil)
+	for _, path := range []string{"/api/v1/nope", "/", "/api/v1/health/extra"} {
+		rec, body := do(t, h, http.MethodGet, path)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: status = %d, want 404", path, rec.Code)
+		}
+		if !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("%s: Content-Type = %q, want JSON; body %q", path, rec.Header().Get("Content-Type"), rec.Body.String())
+		}
+		if body["error"].(map[string]any)["code"] != "not_found" {
+			t.Errorf("%s: unexpected body: %v", path, body)
+		}
+	}
+}
+
+func TestHandlerJSONErrorsAreNotRewritten(t *testing.T) {
+	// A handler's own JSON 404 (e.g. "payment not found") must pass through unchanged.
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":"payment_not_found","message":"x"}}`))
+	})
+	rec, body := do(t, jsonMuxErrors(inner), http.MethodGet, "/x")
+	if rec.Code != http.StatusNotFound || body["error"].(map[string]any)["code"] != "payment_not_found" {
+		t.Fatalf("handler response was altered: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
