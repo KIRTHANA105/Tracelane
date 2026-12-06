@@ -1,0 +1,12 @@
+BEGIN;
+DROP TRIGGER IF EXISTS payments_settled_requires_ledger_upd ON payments;
+DROP TRIGGER IF EXISTS payments_settled_requires_ledger_ins ON payments;
+DROP FUNCTION IF EXISTS payments_assert_settled_has_ledger();
+DROP TABLE IF EXISTS ledger_entries;
+DROP TABLE IF EXISTS ledger_transactions;
+DROP FUNCTION IF EXISTS ledger_transactions_check_balanced();
+DROP FUNCTION IF EXISTS ledger_entries_check_balanced();
+DROP FUNCTION IF EXISTS ledger_assert_balanced(UUID);
+DROP FUNCTION IF EXISTS ledger_stamp_created_at();
+DROP FUNCTION IF EXISTS forbid_append_only_modification();
+COMMIT;

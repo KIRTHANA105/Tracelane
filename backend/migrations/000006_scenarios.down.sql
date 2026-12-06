@@ -1,0 +1,4 @@
+BEGIN;
+DROP TABLE IF EXISTS scenario_results;
+DROP TABLE IF EXISTS scenarios;
+COMMIT;
