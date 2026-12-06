@@ -1,0 +1,151 @@
+package payment
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/clearset/backend/internal/api"
+	"github.com/clearset/backend/internal/audit"
+	"github.com/clearset/backend/internal/db"
+	"github.com/jackc/pgx/v5"
+)
+
+type Payment struct {
+	ID           string     `json:"id"`
+	ExternalRef  string     `json:"external_ref"`
+	PayerBankID  string     `json:"payer_bank_id"`
+	PayeeBankID  string     `json:"payee_bank_id"`
+	AmountMinor  int64      `json:"amount_minor"`
+	Currency     string     `json:"currency"`
+	Priority     int        `json:"priority"`
+	DeadlineAt   *time.Time `json:"deadline_at"`
+	Status       string     `json:"status"`
+	StatusReason *string    `json:"status_reason"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+const columns = `id, external_ref, payer_bank_id, payee_bank_id, amount_minor, currency, priority,
+	deadline_at, status, status_reason, created_at, updated_at`
+
+func scan(row pgx.Row) (Payment, error) {
+	var p Payment
+	err := row.Scan(&p.ID, &p.ExternalRef, &p.PayerBankID, &p.PayeeBankID, &p.AmountMinor, &p.Currency,
+		&p.Priority, &p.DeadlineAt, &p.Status, &p.StatusReason, &p.CreatedAt, &p.UpdatedAt)
+	return p, err
+}
+
+// Get returns one payment or a 404.
+func Get(ctx context.Context, q db.DBTX, id string) (Payment, error) {
+	p, err := scan(q.QueryRow(ctx, `SELECT `+columns+` FROM payments WHERE id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Payment{}, api.NotFound("payment_not_found", "payment not found")
+	}
+	return p, err
+}
+
+// Audit entity type and actions for payments.
+const (
+	auditEntity        = "payment"
+	auditCreated       = "PAYMENT_CREATED"
+	auditStatusChanged = "STATUS_CHANGED"
+)
+
+// Triggers recorded in history explain what caused a status change.
+const (
+	TriggerCreateValidation = "CREATE_VALIDATION"
+	TriggerCreateEnqueue    = "CREATE_ENQUEUE"
+	TriggerOperatorAction   = "OPERATOR_ACTION"
+)
+
+type statusSnapshot struct {
+	Status       string  `json:"status"`
+	StatusReason *string `json:"status_reason"`
+	Trigger      string  `json:"trigger,omitempty"`
+}
+
+// Transition is the ONLY code path that changes a payment's status. Within the
+// caller's transaction it: checks the graph, applies a conditional UPDATE that
+// succeeds only if the status is still `from` (so two concurrent changes
+// cannot both apply), and writes the history row. If the caller's
+// transaction rolls back, the status change and its history roll back together.
+func Transition(ctx context.Context, tx pgx.Tx, id, from, to string, reason *string, trigger, actor string) (Payment, error) {
+	if !CanTransition(from, to) {
+		return Payment{}, api.NewError(http.StatusConflict, "transition_not_allowed",
+			fmt.Sprintf("a payment cannot move from %s to %s", from, to)).
+			WithDetails(map[string]any{"from": from, "to": to})
+	}
+	var prevReason *string
+	err := tx.QueryRow(ctx, `SELECT status_reason FROM payments WHERE id = $1`, id).Scan(&prevReason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Payment{}, api.NotFound("payment_not_found", "payment not found")
+	}
+	if err != nil {
+		return Payment{}, err
+	}
+	p, err := scan(tx.QueryRow(ctx, `UPDATE payments SET status = $3, status_reason = $4
+		WHERE id = $1 AND status = $2 RETURNING `+columns, id, from, to, reason))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Payment{}, api.NewError(http.StatusConflict, "stale_status",
+			fmt.Sprintf("the payment is no longer %s; it was changed by another request", from)).
+			WithDetails(map[string]any{"expected_status": from})
+	}
+	if err != nil {
+		return Payment{}, err
+	}
+	err = audit.Record(ctx, tx, audit.Event{
+		Actor: actor, Action: auditStatusChanged, EntityType: auditEntity, EntityID: id,
+		Before: statusSnapshot{Status: from, StatusReason: prevReason},
+		After:  statusSnapshot{Status: to, StatusReason: reason, Trigger: trigger},
+	})
+	return p, err
+}
+
+// HistoryEvent is one entry of a payment's history, oldest first.
+type HistoryEvent struct {
+	Seq          int64     `json:"seq"`
+	Action       string    `json:"action"`
+	Actor        string    `json:"actor"`
+	FromStatus   *string   `json:"from_status"`
+	ToStatus     string    `json:"to_status"`
+	StatusReason *string   `json:"status_reason"`
+	Trigger      *string   `json:"trigger"`
+	At           time.Time `json:"at"`
+}
+
+// History returns the status history of a payment (404 if it does not exist).
+func History(ctx context.Context, q db.DBTX, id string) ([]HistoryEvent, error) {
+	if _, err := Get(ctx, q, id); err != nil {
+		return nil, err
+	}
+	entries, err := audit.ListForEntity(ctx, q, auditEntity, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HistoryEvent, 0, len(entries))
+	for _, e := range entries {
+		ev := HistoryEvent{Seq: e.Seq, Action: e.Action, Actor: e.Actor, At: e.CreatedAt}
+		var after statusSnapshot
+		if err := json.Unmarshal(e.After, &after); err != nil {
+			return nil, fmt.Errorf("history seq %d: %w", e.Seq, err)
+		}
+		ev.ToStatus, ev.StatusReason = after.Status, after.StatusReason
+		if after.Trigger != "" {
+			t := after.Trigger
+			ev.Trigger = &t
+		}
+		if e.Action == auditStatusChanged {
+			var before statusSnapshot
+			if err := json.Unmarshal(e.Before, &before); err != nil {
+				return nil, fmt.Errorf("history seq %d: %w", e.Seq, err)
+			}
+			ev.FromStatus = &before.Status
+		}
+		out = append(out, ev)
+	}
+	return out, nil
+}

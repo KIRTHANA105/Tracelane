@@ -1,4 +1,4 @@
-# Database design (Phase 1)
+# Database design (Phases 1–2)
 
 PostgreSQL 16 is the source of truth. Schema lives in `backend/migrations/`
 (golang-migrate, each file wrapped in `BEGIN … COMMIT`, with matching `down`).
@@ -23,9 +23,11 @@ PostgreSQL 16 is the source of truth. Schema lives in `backend/migrations/`
 | 000005 | `reconciliation_records` |
 | 000006 | `scenarios`, `scenario_results` |
 | 000007 | `audit_events` |
+| 000008 | Phase 2 payment core: `audit_events.seq`, `payments.status_reason`, `banks.updated_at`, transition graph, guards (below) |
 
 Columns added beyond the spec list: `settlement_batches.created_at` (ordering
-before a batch starts).
+before a batch starts); `audit_events.seq`, `payments.status_reason`,
+`banks.updated_at` (migration 000008).
 
 ## Database-enforced invariants
 
@@ -42,6 +44,14 @@ before a batch starts).
 | Every ledger transaction balanced, ≥ 2 entries | `DEFERRABLE INITIALLY DEFERRED` constraint triggers, checked at COMMIT |
 | No double settlement | partial unique index: one `SETTLEMENT` ledger transaction per payment |
 | `SETTLED` ⇒ ledger in the same DB transaction | deferred constraint trigger on `payments` (below) |
+| Only allowed status transitions | `BEFORE UPDATE` trigger calls `payment_transition_allowed(from, to)`; the same graph as `internal/payment/statemachine.go`, compared by a test for all 64 pairs |
+| New payments start at RECEIVED | `BEFORE INSERT` trigger (`payments_initial_status`) |
+| Payment identity immutable (external_ref, payer, payee, amount, currency, created_at) | `BEFORE UPDATE` trigger (`payments_immutable_fields`) |
+| `bank_code` immutable | `BEFORE UPDATE` trigger (`banks_immutable_fields`) |
+| REJECTED / HELD / DELAYED / FAILED say why | `CHECK` `payments_status_reason_required` |
+| Amount ≤ 10¹⁵ minor units | `CHECK` `payments_amount_max` |
+| `updated_at` always current | `BEFORE UPDATE` trigger `set_updated_at()` on `payments` and `banks` |
+| History has a strict order | `audit_events.seq BIGINT GENERATED ALWAYS AS IDENTITY` |
 
 ### Why deferred triggers for balancing
 
@@ -63,5 +73,17 @@ debits to equal `payments.amount_minor`.
 
 - `scenarios.base_snapshot_id` is a plain UUID; the `snapshots` table and FK come in Phase 6.
 - `batch_payments` (batch membership) and the simulated funding-source account come in Phase 3.
-- Payment state-transition rules (e.g. no `SETTLED → QUEUED`) are Phase 2 application logic.
 - `audit_events.actor` is plain text until users/auth exist.
+
+## Phase 2 notes
+
+- **Why `seq`:** `now()` is identical for every row written in one transaction, so a payment's
+  creation history (PAYMENT_CREATED, RECEIVED→VALIDATED, VALIDATED→QUEUED) all share one timestamp.
+  `seq` (identity, cannot be set by clients) gives their exact order.
+- **Two layers for transitions:** Go checks the graph first so the client gets a clear 409; the DB
+  trigger is defence in depth, so even a bug or a manual SQL change cannot make an illegal transition.
+- **Concurrent status changes:** `UPDATE … WHERE id = $1 AND status = $expected`. If another
+  transaction changed the status first, 0 rows match and the request gets 409 `stale_status`.
+- **Idempotency and duplicates under concurrency:** both use `INSERT … ON CONFLICT DO NOTHING`.
+  PostgreSQL makes a conflicting insert wait for the other transaction to finish, so the outcome
+  is decided by the database, not by a check-then-insert race in Go.

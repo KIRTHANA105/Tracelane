@@ -6,17 +6,28 @@ import (
 	"strings"
 	"time"
 
+	"github.com/clearset/backend/internal/account"
 	"github.com/clearset/backend/internal/api"
+	"github.com/clearset/backend/internal/bank"
 	"github.com/clearset/backend/internal/health"
+	"github.com/clearset/backend/internal/payment"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// NewRouter builds the /api/v1 HTTP handler.
-func NewRouter(logger *slog.Logger, readinessChecks []health.Check) http.Handler {
+// NewRouter builds the /api/v1 HTTP handler. pool may be nil in unit tests
+// that only exercise the health endpoints and middleware.
+func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpool.Pool) http.Handler {
 	mux := http.NewServeMux()
 
 	hh := &healthHandler{logger: logger, checks: readinessChecks}
 	mux.HandleFunc("GET /api/v1/health", hh.health)
 	mux.HandleFunc("GET /api/v1/ready", hh.ready)
+
+	if pool != nil {
+		bank.Register(mux, pool, logger)
+		account.Register(mux, pool, logger)
+		payment.Register(mux, pool, logger)
+	}
 
 	return recoverPanics(logger, logRequests(logger, jsonMuxErrors(mux)))
 }

@@ -97,7 +97,7 @@ func serve(cfg config.Config, logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(logger, []health.Check{db.PingCheck(pool), db.SchemaCheck(pool, expected)}),
+		Handler:           httpapi.NewRouter(logger, []health.Check{db.PingCheck(pool), db.SchemaCheck(pool, expected)}, pool),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

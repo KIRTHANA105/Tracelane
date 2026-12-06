@@ -35,7 +35,7 @@ func do(t *testing.T, h http.Handler, method, path string) (*httptest.ResponseRe
 }
 
 func TestHealthIsOKEvenWhenDependenciesFail(t *testing.T) {
-	h := NewRouter(quietLogger(), []health.Check{check("database", errors.New("down"))})
+	h := NewRouter(quietLogger(), []health.Check{check("database", errors.New("down"))}, nil)
 	rec, body := do(t, h, http.MethodGet, "/api/v1/health")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -46,7 +46,7 @@ func TestHealthIsOKEvenWhenDependenciesFail(t *testing.T) {
 }
 
 func TestReadyReturns200WhenAllChecksPass(t *testing.T) {
-	h := NewRouter(quietLogger(), []health.Check{check("database", nil), check("migrations", nil)})
+	h := NewRouter(quietLogger(), []health.Check{check("database", nil), check("migrations", nil)}, nil)
 	rec, body := do(t, h, http.MethodGet, "/api/v1/ready")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -61,7 +61,7 @@ func TestReadyReturns503AndHidesInternalErrorDetails(t *testing.T) {
 	h := NewRouter(quietLogger(), []health.Check{
 		check("database", errors.New(secret)),
 		check("migrations", health.Public("schema at version 5, expected 7")),
-	})
+	}, nil)
 	rec, body := do(t, h, http.MethodGet, "/api/v1/ready")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
@@ -86,7 +86,7 @@ func TestReadyHonoursCheckTimeout(t *testing.T) {
 		<-ctx.Done() // blocks until the handler's per-check timeout fires
 		return ctx.Err()
 	}}
-	h := NewRouter(quietLogger(), []health.Check{slow})
+	h := NewRouter(quietLogger(), []health.Check{slow}, nil)
 	rec, _ := do(t, h, http.MethodGet, "/api/v1/ready")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
@@ -100,7 +100,7 @@ func TestReadyRunsChecksConcurrently(t *testing.T) {
 			return ctx.Err()
 		}}
 	}
-	h := NewRouter(quietLogger(), []health.Check{slow("database"), slow("migrations")})
+	h := NewRouter(quietLogger(), []health.Check{slow("database"), slow("migrations")}, nil)
 	start := time.Now()
 	rec, _ := do(t, h, http.MethodGet, "/api/v1/ready")
 	elapsed := time.Since(start)
@@ -114,7 +114,7 @@ func TestReadyRunsChecksConcurrently(t *testing.T) {
 }
 
 func TestWrongMethodIsJSON405WithAllowHeader(t *testing.T) {
-	h := NewRouter(quietLogger(), nil)
+	h := NewRouter(quietLogger(), nil, nil)
 	rec, body := do(t, h, http.MethodPost, "/api/v1/health")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", rec.Code)
@@ -131,7 +131,7 @@ func TestWrongMethodIsJSON405WithAllowHeader(t *testing.T) {
 }
 
 func TestUnknownPathIsJSON404(t *testing.T) {
-	h := NewRouter(quietLogger(), nil)
+	h := NewRouter(quietLogger(), nil, nil)
 	for _, path := range []string{"/api/v1/nope", "/", "/api/v1/health/extra"} {
 		rec, body := do(t, h, http.MethodGet, path)
 		if rec.Code != http.StatusNotFound {
