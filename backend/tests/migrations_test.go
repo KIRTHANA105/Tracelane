@@ -63,6 +63,8 @@ func TestMigrationsAndInvariants(t *testing.T) {
 	if leftover != 0 {
 		t.Fatalf("after migrate down, %d tables remain", leftover)
 	}
+	// Migration 9 must carry over balances written directly before it existed.
+	legacyCarryOver(t, dsn, pool)
 	if err := db.MigrateUp(dsn); err != nil {
 		t.Fatalf("final migrate up: %v", err)
 	}
@@ -83,28 +85,36 @@ func TestMigrationsAndInvariants(t *testing.T) {
 	})
 
 	t.Run("schema check reports expected version", func(t *testing.T) {
-		if err := db.SchemaCheck(pool, 8).Run(ctx); err != nil {
+		if err := db.SchemaCheck(pool, 9).Run(ctx); err != nil {
 			t.Fatalf("SchemaCheck: %v", err)
 		}
-		if err := db.SchemaCheck(pool, 9).Run(ctx); err == nil {
+		if err := db.SchemaCheck(pool, 10).Run(ctx); err == nil {
 			t.Fatal("SchemaCheck with wrong expected version should fail")
 		}
 	})
 
-	t.Run("negative available balance rejected", func(t *testing.T) {
+	t.Run("negative available balance rejected (debit beyond balance)", func(t *testing.T) {
 		f := newFixture(t, pool)
 		expectConstraint(t, pool, "accounts_available_non_negative", func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE accounts SET available_balance = -1 WHERE id = $1`, f.payerAccount)
+			id := insertLedgerTx(t, tx, "LIQUIDITY_ADJUSTMENT", nil)
+			_, err := tx.Exec(ctx, `INSERT INTO ledger_entries (ledger_transaction_id, account_id, debit_minor) VALUES ($1, $2, $3)`,
+				id, f.payerAccount, fixtureFunding+1)
 			return err
 		})
 	})
 
-	t.Run("negative reserved balance rejected", func(t *testing.T) {
+	t.Run("direct balance writes rejected", func(t *testing.T) {
 		f := newFixture(t, pool)
-		expectConstraint(t, pool, "accounts_reserved_non_negative", func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE accounts SET reserved_balance = -5 WHERE id = $1`, f.payerAccount)
-			return err
-		})
+		for _, sql := range []string{
+			`UPDATE accounts SET available_balance = -1 WHERE id = $1`,
+			`UPDATE accounts SET available_balance = available_balance + 1 WHERE id = $1`,
+			`UPDATE accounts SET reserved_balance = 5 WHERE id = $1`,
+		} {
+			expectConstraint(t, pool, "accounts_balance_via_ledger", func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, sql, f.payerAccount)
+				return err
+			})
+		}
 	})
 
 	t.Run("balanced ledger transaction commits and time is DB-stamped", func(t *testing.T) {
@@ -116,10 +126,10 @@ func TestMigrationsAndInvariants(t *testing.T) {
 		txID := insertLedgerTx(t, tx, "LIQUIDITY_ADJUSTMENT", nil)
 		// Client tries to backdate; trigger must overwrite with now().
 		if _, err := tx.Exec(ctx, `INSERT INTO ledger_entries (ledger_transaction_id, account_id, debit_minor, created_at)
-			VALUES ($1, $2, 500, '2000-01-01')`, txID, f.payerAccount); err != nil {
+			VALUES ($1, $2, 500, '2000-01-01')`, txID, fundingAccount(t, pool)); err != nil {
 			t.Fatal(err)
 		}
-		insertEntry(t, tx, txID, f.payeeAccount, 0, 500)
+		insertEntry(t, tx, txID, f.payerAccount, 0, 500)
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatalf("balanced transaction should commit: %v", err)
 		}
@@ -221,28 +231,19 @@ func TestMigrationsAndInvariants(t *testing.T) {
 		})
 	})
 
-	t.Run("SETTLED with ledger from an earlier transaction rejected", func(t *testing.T) {
+	t.Run("SETTLEMENT ledger without SETTLED in the same transaction rejected", func(t *testing.T) {
+		// Migration 9: a SETTLEMENT ledger transaction cannot be committed on
+		// its own, so a ledger record from an earlier transaction cannot exist.
 		f := newFixture(t, pool)
-		// Transaction 1: ledger only, payment stays QUEUED.
-		tx1, err := pool.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeSettlementLedger(t, tx1, f, f.amount)
-		if err := tx1.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(5 * time.Millisecond) // guarantee a different transaction start time
-		// Transaction 2: mark SETTLED. Must fail: not the same DB transaction.
-		expectConstraint(t, pool, "payment_settled_requires_ledger", func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE payments SET status = 'SETTLED' WHERE id = $1`, f.payment)
-			return err
+		expectConstraint(t, pool, "ledger_settlement_requires_settled", func(tx pgx.Tx) error {
+			writeSettlementLedger(t, tx, f, f.amount)
+			return nil
 		})
 	})
 
 	t.Run("SETTLED with ledger amount different from payment rejected", func(t *testing.T) {
 		f := newFixture(t, pool)
-		expectConstraint(t, pool, "payment_settled_requires_ledger", func(tx pgx.Tx) error {
+		expectConstraint(t, pool, "ledger_settlement_legs", func(tx pgx.Tx) error {
 			writeSettlementLedger(t, tx, f, f.amount-1)
 			_, err := tx.Exec(ctx, `UPDATE payments SET status = 'SETTLED' WHERE id = $1`, f.payment)
 			return err
@@ -345,24 +346,29 @@ type fixture struct {
 	amount                     int64
 }
 
+// fixtureFunding is what newFixture tops up into each account (minor units).
+const fixtureFunding = 5_000_000
+
 // newFixture creates two simulated banks with INR accounts and one QUEUED payment.
 func newFixture(t *testing.T, pool *pgxpool.Pool) fixture {
 	t.Helper()
 	ctx := context.Background()
 	n := seq.Add(1)
 	f := fixture{amount: 1_000_000, externalRef: fmt.Sprintf("SIM-REF-%d-%d", time.Now().UnixNano(), n)}
-	for i, dst := range []*string{&f.payerBank, &f.payeeBank} {
-		code := fmt.Sprintf("T%d%06d", i, n)
+	for _, dst := range []*string{&f.payerBank, &f.payeeBank} {
+		code := uniqueBankCode() // unique across runs: the fixture also runs before the schema reset
 		if err := pool.QueryRow(ctx, `INSERT INTO banks (bank_code, name) VALUES ($1, $2) RETURNING id`,
 			code, "Simulated Test Bank "+code).Scan(dst); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, p := range []struct{ bank, dst *string }{{&f.payerBank, &f.payerAccount}, {&f.payeeBank, &f.payeeAccount}} {
-		if err := pool.QueryRow(ctx, `INSERT INTO accounts (bank_id, currency, available_balance) VALUES ($1, 'INR', 5000000) RETURNING id`,
+		if err := pool.QueryRow(ctx, `INSERT INTO accounts (bank_id, currency) VALUES ($1, 'INR') RETURNING id`,
 			*p.bank).Scan(p.dst); err != nil {
 			t.Fatal(err)
 		}
+		// Migration 9: money enters only through the ledger, from the funding source.
+		topUp(t, pool, *p.dst, fixtureFunding)
 	}
 	// Payments must start at RECEIVED (migration 000008) and follow the graph.
 	if err := pool.QueryRow(ctx, `INSERT INTO payments (external_ref, payer_bank_id, payee_bank_id, amount_minor, currency)
@@ -408,8 +414,13 @@ func writeSettlementLedger(t *testing.T, tx pgx.Tx, f fixture, amount int64) (tx
 func insertLedgerTx(t *testing.T, tx pgx.Tx, typ string, paymentID *string) string {
 	t.Helper()
 	var id string
-	if err := tx.QueryRow(context.Background(), `INSERT INTO ledger_transactions (payment_id, transaction_type) VALUES ($1, $2) RETURNING id`,
-		paymentID, typ).Scan(&id); err != nil {
+	var desc *string
+	if typ != "SETTLEMENT" {
+		d := "simulated test " + typ
+		desc = &d
+	}
+	if err := tx.QueryRow(context.Background(), `INSERT INTO ledger_transactions (payment_id, transaction_type, description) VALUES ($1, $2, $3) RETURNING id`,
+		paymentID, typ, desc).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id

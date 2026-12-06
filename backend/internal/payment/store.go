@@ -25,17 +25,22 @@ type Payment struct {
 	DeadlineAt   *time.Time `json:"deadline_at"`
 	Status       string     `json:"status"`
 	StatusReason *string    `json:"status_reason"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	// Reversed is derived from the ledger: true when the payment's settlement
+	// was corrected by a compensating transaction. The status stays SETTLED.
+	Reversed  bool      `json:"reversed"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 const columns = `id, external_ref, payer_bank_id, payee_bank_id, amount_minor, currency, priority,
-	deadline_at, status, status_reason, created_at, updated_at`
+	deadline_at, status, status_reason,
+	EXISTS (SELECT 1 FROM ledger_transactions lt WHERE lt.payment_id = payments.id AND lt.transaction_type = 'COMPENSATION'),
+	created_at, updated_at`
 
 func scan(row pgx.Row) (Payment, error) {
 	var p Payment
 	err := row.Scan(&p.ID, &p.ExternalRef, &p.PayerBankID, &p.PayeeBankID, &p.AmountMinor, &p.Currency,
-		&p.Priority, &p.DeadlineAt, &p.Status, &p.StatusReason, &p.CreatedAt, &p.UpdatedAt)
+		&p.Priority, &p.DeadlineAt, &p.Status, &p.StatusReason, &p.Reversed, &p.CreatedAt, &p.UpdatedAt)
 	return p, err
 }
 
@@ -53,6 +58,11 @@ const (
 	auditEntity        = "payment"
 	auditCreated       = "PAYMENT_CREATED"
 	auditStatusChanged = "STATUS_CHANGED"
+	// auditReasonChanged: a DELAYED payment's reason changed, status unchanged (phase3-plan §3b).
+	auditReasonChanged = "STATUS_REASON_CHANGED"
+	// auditSettlementReversed: the settlement was corrected by a compensating
+	// ledger transaction; the payment stays SETTLED (decision 3).
+	auditSettlementReversed = "SETTLEMENT_REVERSED"
 )
 
 // Triggers recorded in history explain what caused a status change.
@@ -60,12 +70,15 @@ const (
 	TriggerCreateValidation = "CREATE_VALIDATION"
 	TriggerCreateEnqueue    = "CREATE_ENQUEUE"
 	TriggerOperatorAction   = "OPERATOR_ACTION"
+	TriggerSettlement       = "SETTLEMENT_ATTEMPT"
+	TriggerCompensation     = "LEDGER_COMPENSATION"
 )
 
 type statusSnapshot struct {
 	Status       string  `json:"status"`
 	StatusReason *string `json:"status_reason"`
 	Trigger      string  `json:"trigger,omitempty"`
+	Note         string  `json:"note,omitempty"`
 }
 
 // Transition is the ONLY code path that changes a payment's status. Within the
@@ -114,6 +127,7 @@ type HistoryEvent struct {
 	ToStatus     string    `json:"to_status"`
 	StatusReason *string   `json:"status_reason"`
 	Trigger      *string   `json:"trigger"`
+	Note         *string   `json:"note"`
 	At           time.Time `json:"at"`
 }
 
@@ -138,7 +152,11 @@ func History(ctx context.Context, q db.DBTX, id string) ([]HistoryEvent, error) 
 			t := after.Trigger
 			ev.Trigger = &t
 		}
-		if e.Action == auditStatusChanged {
+		if after.Note != "" {
+			n := after.Note
+			ev.Note = &n
+		}
+		if e.Action != auditCreated {
 			var before statusSnapshot
 			if err := json.Unmarshal(e.Before, &before); err != nil {
 				return nil, fmt.Errorf("history seq %d: %w", e.Seq, err)
@@ -148,4 +166,16 @@ func History(ctx context.Context, q db.DBTX, id string) ([]HistoryEvent, error) 
 		out = append(out, ev)
 	}
 	return out, nil
+}
+
+// RecordSettlementReversed writes the history row for a settlement corrected
+// by compensating ledger transaction compensationID. The status stays SETTLED.
+func RecordSettlementReversed(ctx context.Context, tx pgx.Tx, id, compensationID, reason, actor string) error {
+	snap := statusSnapshot{Status: StatusSettled}
+	return audit.Record(ctx, tx, audit.Event{
+		Actor: actor, Action: auditSettlementReversed, EntityType: auditEntity, EntityID: id,
+		Before: snap,
+		After: statusSnapshot{Status: StatusSettled, Trigger: TriggerCompensation,
+			Note: fmt.Sprintf("settlement reversed by ledger transaction %s: %s", compensationID, reason)},
+	})
 }

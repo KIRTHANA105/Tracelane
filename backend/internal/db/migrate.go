@@ -33,6 +33,16 @@ func MigrateDown(databaseURL string) error {
 	})
 }
 
+// MigrateTo moves the schema up or down to exactly version (used by tests).
+func MigrateTo(databaseURL string, version uint) error {
+	return withMigrator(databaseURL, func(m *migrate.Migrate) error {
+		if err := m.Migrate(version); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+			return err
+		}
+		return nil
+	})
+}
+
 // LatestVersion is the highest migration version embedded in the binary.
 func LatestVersion() (uint, error) {
 	entries, err := fs.ReadDir(migrations.FS, ".")

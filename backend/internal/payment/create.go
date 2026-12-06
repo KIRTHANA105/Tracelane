@@ -126,6 +126,7 @@ const (
 
 type bankInfo struct {
 	code, status string
+	system       bool
 }
 
 // create runs the whole creation in one DB transaction. See docs/phase2-plan.md.
@@ -163,7 +164,7 @@ func create(ctx context.Context, tx pgx.Tx, key, hash string, np NewPayment, now
 
 	// 3. Banks must exist. FOR SHARE blocks a concurrent status change until we commit.
 	banks := map[string]bankInfo{}
-	rows, err := tx.Query(ctx, `SELECT id, bank_code, status FROM banks WHERE id = ANY($1) FOR SHARE`,
+	rows, err := tx.Query(ctx, `SELECT id, bank_code, status, is_system FROM banks WHERE id = ANY($1) ORDER BY id FOR SHARE`,
 		[]string{np.PayerBankID, np.PayeeBankID})
 	if err != nil {
 		return Payment{}, false, err
@@ -171,7 +172,7 @@ func create(ctx context.Context, tx pgx.Tx, key, hash string, np NewPayment, now
 	for rows.Next() {
 		var id string
 		var b bankInfo
-		if err := rows.Scan(&id, &b.code, &b.status); err != nil {
+		if err := rows.Scan(&id, &b.code, &b.status, &b.system); err != nil {
 			rows.Close()
 			return Payment{}, false, err
 		}
@@ -191,6 +192,17 @@ func create(ctx context.Context, tx pgx.Tx, key, hash string, np NewPayment, now
 	if len(missing) > 0 {
 		return Payment{}, false, &api.Error{Status: http.StatusUnprocessableEntity, Code: "bank_not_found",
 			Message: "a referenced bank does not exist", Fields: missing}
+	}
+	var system []api.FieldError
+	if banks[np.PayerBankID].system {
+		system = append(system, api.FieldError{Field: "payer_bank_id", Message: "is the simulated funding source"})
+	}
+	if banks[np.PayeeBankID].system {
+		system = append(system, api.FieldError{Field: "payee_bank_id", Message: "is the simulated funding source"})
+	}
+	if len(system) > 0 {
+		return Payment{}, false, &api.Error{Status: http.StatusUnprocessableEntity, Code: "system_bank_not_allowed",
+			Message: "the simulated funding source bank cannot send or receive payments", Fields: system}
 	}
 
 	// 4. Insert at RECEIVED. Duplicate (payer, external_ref) -> 409. A concurrent

@@ -8,13 +8,13 @@ import (
 	"github.com/clearset/backend/migrations"
 )
 
-func TestLatestVersionIsEight(t *testing.T) {
+func TestLatestVersionIsNine(t *testing.T) {
 	v, err := LatestVersion()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != 8 {
-		t.Fatalf("LatestVersion = %d, want 8", v)
+	if v != 9 {
+		t.Fatalf("LatestVersion = %d, want 9", v)
 	}
 }
 
@@ -36,8 +36,8 @@ func TestEveryUpMigrationHasADown(t *testing.T) {
 			}
 		}
 	}
-	if ups != 8 {
-		t.Errorf("found %d up migrations, want 8", ups)
+	if ups != 9 {
+		t.Errorf("found %d up migrations, want 9", ups)
 	}
 }
 

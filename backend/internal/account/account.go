@@ -1,6 +1,6 @@
 // Package account manages simulated bank settlement accounts. Balances are
-// read-only in Phase 2: accounts open at zero and money only ever enters
-// through the ledger (Phase 3).
+// never written here: accounts open at zero and balances change only through
+// ledger entries (a database trigger applies them; see migration 000009).
 package account
 
 import (
@@ -25,16 +25,17 @@ type Account struct {
 	ID                    string    `json:"id"`
 	BankID                string    `json:"bank_id"`
 	Currency              string    `json:"currency"`
+	Kind                  string    `json:"kind"` // PARTICIPANT or FUNDING_SOURCE
 	AvailableBalanceMinor int64     `json:"available_balance_minor"`
 	ReservedBalanceMinor  int64     `json:"reserved_balance_minor"`
 	CreatedAt             time.Time `json:"created_at"`
 }
 
-const columns = `id, bank_id, currency, available_balance, reserved_balance, created_at`
+const columns = `id, bank_id, currency, kind, available_balance, reserved_balance, created_at`
 
 func scan(row pgx.Row) (Account, error) {
 	var a Account
-	err := row.Scan(&a.ID, &a.BankID, &a.Currency, &a.AvailableBalanceMinor, &a.ReservedBalanceMinor, &a.CreatedAt)
+	err := row.Scan(&a.ID, &a.BankID, &a.Currency, &a.Kind, &a.AvailableBalanceMinor, &a.ReservedBalanceMinor, &a.CreatedAt)
 	return a, err
 }
 
@@ -104,7 +105,18 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
 
 	var created Account
 	err := pgx.BeginFunc(r.Context(), h.pool, func(tx pgx.Tx) error {
-		var err error
+		var system bool
+		err := tx.QueryRow(r.Context(), `SELECT is_system FROM banks WHERE id = $1`, req.BankID).Scan(&system)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return api.NewError(http.StatusUnprocessableEntity, "bank_not_found", "bank_id does not refer to an existing bank")
+		}
+		if err != nil {
+			return err
+		}
+		if system {
+			return api.NewError(http.StatusUnprocessableEntity, "system_bank_not_allowed",
+				"the simulated funding source bank cannot get new accounts")
+		}
 		created, err = scan(tx.QueryRow(r.Context(),
 			`INSERT INTO accounts (bank_id, currency) VALUES ($1, $2) RETURNING `+columns, req.BankID, req.Currency))
 		if err != nil {

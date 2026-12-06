@@ -35,6 +35,7 @@ type Bank struct {
 	BankCode  string    `json:"bank_code"`
 	Name      string    `json:"name"`
 	Status    string    `json:"status"`
+	IsSystem  bool      `json:"is_system"` // the simulated funding source; never a payment party
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -45,11 +46,11 @@ type Detail struct {
 	Accounts []account.Account `json:"accounts"`
 }
 
-const columns = `id, bank_code, name, status, created_at, updated_at`
+const columns = `id, bank_code, name, status, is_system, created_at, updated_at`
 
 func scan(row pgx.Row) (Bank, error) {
 	var b Bank
-	err := row.Scan(&b.ID, &b.BankCode, &b.Name, &b.Status, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.BankCode, &b.Name, &b.Status, &b.IsSystem, &b.CreatedAt, &b.UpdatedAt)
 	return b, err
 }
 
@@ -243,6 +244,9 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request) error {
 		}
 		if err != nil {
 			return err
+		}
+		if before.IsSystem {
+			return api.NewError(http.StatusConflict, "system_bank_immutable", "the simulated funding source bank cannot be changed")
 		}
 		newName, newStatus := before.Name, before.Status
 		if name != nil {
