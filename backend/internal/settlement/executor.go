@@ -44,6 +44,7 @@ const (
 // Attempt is one recorded settlement attempt.
 type Attempt struct {
 	ID        string    `json:"id"`
+	Seq       int64     `json:"seq"` // strict execution order across all attempts
 	BatchID   string    `json:"batch_id"`
 	PaymentID string    `json:"payment_id"`
 	AttemptNo int       `json:"attempt_no"`
@@ -201,7 +202,7 @@ func recordAttempt(ctx context.Context, tx pgx.Tx, req Request, result, reason s
 	}
 	err := tx.QueryRow(ctx, `INSERT INTO settlement_attempts (batch_id, payment_id, attempt_no, pass_no, result, reason)
 		VALUES ($1, $2, (SELECT COALESCE(max(attempt_no), 0) + 1 FROM settlement_attempts WHERE payment_id = $2), $3, $4, $5)
-		RETURNING id, attempt_no, created_at`, req.BatchID, req.PaymentID, req.PassNo, result, a.Reason).
-		Scan(&a.ID, &a.AttemptNo, &a.CreatedAt)
+		RETURNING id, seq, attempt_no, created_at`, req.BatchID, req.PaymentID, req.PassNo, result, a.Reason).
+		Scan(&a.ID, &a.Seq, &a.AttemptNo, &a.CreatedAt)
 	return a, err
 }

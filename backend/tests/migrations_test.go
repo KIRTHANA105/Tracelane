@@ -85,10 +85,10 @@ func TestMigrationsAndInvariants(t *testing.T) {
 	})
 
 	t.Run("schema check reports expected version", func(t *testing.T) {
-		if err := db.SchemaCheck(pool, 9).Run(ctx); err != nil {
+		if err := db.SchemaCheck(pool, 10).Run(ctx); err != nil {
 			t.Fatalf("SchemaCheck: %v", err)
 		}
-		if err := db.SchemaCheck(pool, 10).Run(ctx); err == nil {
+		if err := db.SchemaCheck(pool, 11).Run(ctx); err == nil {
 			t.Fatal("SchemaCheck with wrong expected version should fail")
 		}
 	})
@@ -307,7 +307,8 @@ func TestMigrationsAndInvariants(t *testing.T) {
 			{"accounts_bank_currency_key", `INSERT INTO accounts (bank_id, currency) VALUES ('` + f.payerBank + `', 'INR')`},
 			{"idempotency_keys_hash_format", `INSERT INTO idempotency_keys (key, request_hash) VALUES ('k1', 'not-a-hash')`},
 			{"settlement_batches_strategy_valid", `INSERT INTO settlement_batches (batch_ref, strategy) VALUES ('b-bad', 'RANDOM')`},
-			{"settlement_batches_completion_consistent", `INSERT INTO settlement_batches (batch_ref, strategy, status) VALUES ('b-done', 'FIFO', 'COMPLETED')`},
+			{"settlement_batches_completion_consistent", `INSERT INTO settlement_batches (batch_ref, strategy, status, calculated_at, clearing_result, schedule, started_at)
+				VALUES ('b-done', 'FIFO', 'COMPLETED', now(), '{}', '[]', now())`},
 			{"reconciliation_records_discrepancy_consistent", `INSERT INTO reconciliation_records (source_system, matched_status) VALUES ('SIM-EXT', 'MISMATCHED')`},
 			{"scenarios_disruption_config_obj", `INSERT INTO scenarios (name, base_snapshot_id, disruption_config) VALUES ('s', gen_random_uuid(), '[]')`},
 		}
