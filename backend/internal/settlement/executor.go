@@ -1,5 +1,5 @@
 // Package settlement settles simulated payments one at a time, each in its own
-// short database transaction. See docs/phase3-plan.md §2–§3.
+// short database transaction. See docs/phase3-plan.md Â§2â€“Â§3.
 //
 // Lock order, the same on every code path that touches these rows:
 //
@@ -67,14 +67,21 @@ type Request struct {
 func SettleOne(ctx context.Context, pool *pgxpool.Pool, req Request) (Attempt, error) {
 	var out Attempt
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+LockTimeout+`'`); err != nil {
-			return err
-		}
 		var err error
-		out, err = settle(ctx, tx, req)
+		out, err = SettleInTx(ctx, tx, req)
 		return err
 	})
 	return out, err
+}
+
+// SettleInTx runs one settlement attempt inside the caller's transaction (the
+// caller commits). Exported so tests can interleave it with other
+// transactions in a fixed order. Use it in a transaction of its own.
+func SettleInTx(ctx context.Context, tx pgx.Tx, req Request) (Attempt, error) {
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+LockTimeout+`'`); err != nil {
+		return Attempt{}, err
+	}
+	return settle(ctx, tx, req)
 }
 
 func settle(ctx context.Context, tx pgx.Tx, req Request) (Attempt, error) {
@@ -140,7 +147,7 @@ func settle(ctx context.Context, tx pgx.Tx, req Request) (Attempt, error) {
 }
 
 // delay keeps the payment in the queue with a reason (L8): QUEUED -> DELAYED,
-// or, if already DELAYED, a reason update without a status change (§3b).
+// or, if already DELAYED, a reason update without a status change (Â§3b).
 // paymentReason is the stable cause; attemptReason adds the detail seen now.
 func delay(ctx context.Context, tx pgx.Tx, req Request, p payment.Payment, paymentReason, attemptReason string) (Attempt, error) {
 	var err error

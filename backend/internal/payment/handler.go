@@ -1,6 +1,7 @@
 package payment
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -128,18 +129,8 @@ func (h *Handler) action(w http.ResponseWriter, r *http.Request) error {
 
 	var p Payment
 	err = pgx.BeginFunc(r.Context(), h.pool, func(tx pgx.Tx) error {
-		// No FOR UPDATE: Transition's conditional UPDATE detects a concurrent change (stale_status).
-		current, err := Get(r.Context(), tx, id)
-		if err != nil {
-			return err
-		}
-		to, ok := ActionTarget(action, current.Status)
-		if !ok {
-			return api.NewError(http.StatusConflict, "transition_not_allowed",
-				action+" is not available for a payment in status "+current.Status).
-				WithDetails(map[string]any{"action": action, "status": current.Status})
-		}
-		p, err = Transition(r.Context(), tx, id, current.Status, to, &reason, TriggerOperatorAction+":"+action, actorFrom(r))
+		var err error
+		p, err = ApplyAction(r.Context(), tx, id, action, reason, actorFrom(r))
 		return err
 	})
 	if err != nil {
@@ -151,3 +142,21 @@ func (h *Handler) action(w http.ResponseWriter, r *http.Request) error {
 
 // actorFrom identifies who acted. There is no authentication yet (later phase).
 func actorFrom(*http.Request) string { return audit.ActorUnauthenticated }
+
+// ApplyAction applies an operator action (HOLD, RELEASE, CANCEL) inside tx.
+// It takes no FOR UPDATE: Transition's conditional UPDATE waits for any
+// transaction holding the row and then fails with stale_status if the status
+// changed meanwhile (for example, the settlement engine settled it).
+func ApplyAction(ctx context.Context, tx pgx.Tx, id, action, reason, actor string) (Payment, error) {
+	current, err := Get(ctx, tx, id)
+	if err != nil {
+		return Payment{}, err
+	}
+	to, ok := ActionTarget(action, current.Status)
+	if !ok {
+		return Payment{}, api.NewError(http.StatusConflict, "transition_not_allowed",
+			action+" is not available for a payment in status "+current.Status).
+			WithDetails(map[string]any{"action": action, "status": current.Status})
+	}
+	return Transition(ctx, tx, id, current.Status, to, &reason, TriggerOperatorAction+":"+action, actor)
+}
