@@ -53,6 +53,16 @@ func Get(ctx context.Context, q db.DBTX, id string) (Payment, error) {
 	return p, err
 }
 
+// GetForUpdate reads a payment and locks its row until the caller's
+// transaction ends (settlement: one settler per payment).
+func GetForUpdate(ctx context.Context, tx pgx.Tx, id string) (Payment, error) {
+	p, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM payments WHERE id = $1 FOR UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Payment{}, api.NotFound("payment_not_found", "payment not found")
+	}
+	return p, err
+}
+
 // Audit entity type and actions for payments.
 const (
 	auditEntity        = "payment"
@@ -177,5 +187,43 @@ func RecordSettlementReversed(ctx context.Context, tx pgx.Tx, id, compensationID
 		Before: snap,
 		After: statusSnapshot{Status: StatusSettled, Trigger: TriggerCompensation,
 			Note: fmt.Sprintf("settlement reversed by ledger transaction %s: %s", compensationID, reason)},
+	})
+}
+
+// UpdateReason changes the reason of a DELAYED payment without changing its
+// status (docs/phase3-plan.md §3b). The status graph has no DELAYED -> DELAYED
+// edge and none is needed: this is not a transition. It writes a
+// STATUS_REASON_CHANGED history row in the same transaction, and does nothing
+// (changed=false) when the reason is already the same, so repeated failures
+// for the same cause do not flood the history. The database allows
+// reason-only changes only while DELAYED (constraint payments_reason_change).
+func UpdateReason(ctx context.Context, tx pgx.Tx, id, reason, trigger, actor string) (changed bool, err error) {
+	var status string
+	var prev *string
+	err = tx.QueryRow(ctx, `SELECT status, status_reason FROM payments WHERE id = $1`, id).Scan(&status, &prev)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, api.NotFound("payment_not_found", "payment not found")
+	}
+	if err != nil {
+		return false, err
+	}
+	if status != StatusDelayed {
+		return false, api.NewError(http.StatusConflict, "transition_not_allowed",
+			fmt.Sprintf("only a DELAYED payment's reason can change without a status change (status is %s)", status))
+	}
+	if prev != nil && *prev == reason {
+		return false, nil
+	}
+	tag, err := tx.Exec(ctx, `UPDATE payments SET status_reason = $2 WHERE id = $1 AND status = 'DELAYED'`, id, reason)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, api.NewError(http.StatusConflict, "stale_status", "the payment is no longer DELAYED")
+	}
+	return true, audit.Record(ctx, tx, audit.Event{
+		Actor: actor, Action: auditReasonChanged, EntityType: auditEntity, EntityID: id,
+		Before: statusSnapshot{Status: StatusDelayed, StatusReason: prev},
+		After:  statusSnapshot{Status: StatusDelayed, StatusReason: &reason, Trigger: trigger},
 	})
 }
