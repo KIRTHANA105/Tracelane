@@ -85,10 +85,10 @@ func TestMigrationsAndInvariants(t *testing.T) {
 	})
 
 	t.Run("schema check reports expected version", func(t *testing.T) {
-		if err := db.SchemaCheck(pool, 10).Run(ctx); err != nil {
+		if err := db.SchemaCheck(pool, 11).Run(ctx); err != nil {
 			t.Fatalf("SchemaCheck: %v", err)
 		}
-		if err := db.SchemaCheck(pool, 11).Run(ctx); err == nil {
+		if err := db.SchemaCheck(pool, 12).Run(ctx); err == nil {
 			t.Fatal("SchemaCheck with wrong expected version should fail")
 		}
 	})

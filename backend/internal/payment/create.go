@@ -2,13 +2,9 @@ package payment
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -16,6 +12,7 @@ import (
 
 	"github.com/clearset/backend/internal/api"
 	"github.com/clearset/backend/internal/audit"
+	"github.com/clearset/backend/internal/idempotency"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -26,8 +23,6 @@ const (
 	MaxAmountMinor  = 1_000_000_000_000_000
 	DefaultPriority = 3
 )
-
-var idempotencyKeyRe = regexp.MustCompile(`^[\x21-\x7E]{1,255}$`)
 
 // createRequest is the wire format. Pointers distinguish "missing" from zero.
 type createRequest struct {
@@ -109,11 +104,9 @@ func normalize(req createRequest) (NewPayment, error) {
 	return np, v.Err()
 }
 
-// fingerprint is the SHA-256 of method, path and the normalised request.
+// fingerprint is the shared idempotency fingerprint of the normalised request.
 func fingerprint(method, path string, np NewPayment) string {
-	body, _ := json.Marshal(np)
-	sum := sha256.Sum256([]byte(method + " " + path + "\n" + string(body)))
-	return hex.EncodeToString(sum[:])
+	return idempotency.Fingerprint(method, path, np)
 }
 
 // Rejection reason codes for valid requests that fail a business rule.
@@ -133,26 +126,11 @@ type bankInfo struct {
 func create(ctx context.Context, tx pgx.Tx, key, hash string, np NewPayment, now time.Time) (Payment, bool, error) {
 	// 1. Claim the idempotency key. A concurrent request with the same key
 	//    blocks here until this transaction commits or rolls back.
-	tag, err := tx.Exec(ctx, `INSERT INTO idempotency_keys (key, request_hash) VALUES ($1, $2)
-		ON CONFLICT (key) DO NOTHING`, key, hash)
+	ref, err := idempotency.Claim(ctx, tx, key, hash)
 	if err != nil {
 		return Payment{}, false, err
 	}
-	if tag.RowsAffected() == 0 {
-		var storedHash string
-		var ref *string
-		if err := tx.QueryRow(ctx, `SELECT request_hash, response_reference FROM idempotency_keys WHERE key = $1`,
-			key).Scan(&storedHash, &ref); err != nil {
-			return Payment{}, false, err
-		}
-		if storedHash != hash {
-			return Payment{}, false, api.NewError(http.StatusUnprocessableEntity, "idempotency_key_reused",
-				"this Idempotency-Key was already used with a different request")
-		}
-		if ref == nil {
-			// Keys are only committed together with their payment, so this is a bug.
-			return Payment{}, false, fmt.Errorf("idempotency key %q has no response reference", key)
-		}
+	if ref != nil {
 		p, err := Get(ctx, tx, *ref)
 		return p, true, err
 	}
@@ -251,7 +229,7 @@ func create(ctx context.Context, tx pgx.Tx, key, hash string, np NewPayment, now
 	}
 
 	// 6. Link the key to the payment; both commit together.
-	if _, err := tx.Exec(ctx, `UPDATE idempotency_keys SET response_reference = $2 WHERE key = $1`, key, id); err != nil {
+	if err := idempotency.Complete(ctx, tx, key, id); err != nil {
 		return Payment{}, false, err
 	}
 	return p, false, nil

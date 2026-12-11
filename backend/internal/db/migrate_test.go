@@ -13,8 +13,8 @@ func TestLatestVersionIsTen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != 10 {
-		t.Fatalf("LatestVersion = %d, want 10", v)
+	if v != 11 {
+		t.Fatalf("LatestVersion = %d, want 11", v)
 	}
 }
 
@@ -36,8 +36,8 @@ func TestEveryUpMigrationHasADown(t *testing.T) {
 			}
 		}
 	}
-	if ups != 10 {
-		t.Errorf("found %d up migrations, want 10", ups)
+	if ups != 11 {
+		t.Errorf("found %d up migrations, want 11", ups)
 	}
 }
 

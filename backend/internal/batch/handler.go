@@ -28,6 +28,50 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger) {
 	mux.HandleFunc("POST /api/v1/clearing/batches/{id}/calculate", api.Handler(logger, h.calculate))
 	mux.HandleFunc("POST /api/v1/settlement/batches/{id}/run", api.Handler(logger, h.run))
 	mux.HandleFunc("GET /api/v1/settlement/batches/{id}/results", api.Handler(logger, h.results))
+	mux.HandleFunc("POST /api/v1/clearing/batches/{id}/cancel", api.Handler(logger, h.cancel))
+	mux.HandleFunc("POST /api/v1/settlement/batches/{id}/mark-failed", api.Handler(logger, h.markFailed))
+}
+
+type reasonRequest struct {
+	Reason string `json:"reason"`
+}
+
+// withReason decodes {"reason": "..."} (1-500 characters) and runs fn in a transaction.
+func (h *Handler) withReason(w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, tx pgx.Tx, id, reason, actor string) (Detail, error)) error {
+	id, err := api.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	var req reasonRequest
+	if err := api.DecodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	reason := strings.TrimSpace(req.Reason)
+	var v api.Validator
+	n := len([]rune(reason))
+	v.Check(n >= 1 && n <= 500, "reason", "must be 1 to 500 characters")
+	if err := v.Err(); err != nil {
+		return err
+	}
+	var d Detail
+	err = pgx.BeginFunc(r.Context(), h.pool, func(tx pgx.Tx) error {
+		var err error
+		d, err = fn(r.Context(), tx, id, reason, audit.ActorUnauthenticated)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	api.WriteJSON(w, http.StatusOK, d)
+	return nil
+}
+
+func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) error {
+	return h.withReason(w, r, Cancel)
+}
+
+func (h *Handler) markFailed(w http.ResponseWriter, r *http.Request) error {
+	return h.withReason(w, r, MarkFailed)
 }
 
 var batchRefRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,100}$`)

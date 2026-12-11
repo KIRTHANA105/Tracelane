@@ -11,7 +11,9 @@ import (
 	"github.com/clearset/backend/internal/bank"
 	"github.com/clearset/backend/internal/batch"
 	"github.com/clearset/backend/internal/health"
+	"github.com/clearset/backend/internal/ledger"
 	"github.com/clearset/backend/internal/payment"
+	"github.com/clearset/backend/internal/settlement"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -29,6 +31,8 @@ func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpoo
 		account.Register(mux, pool, logger)
 		payment.Register(mux, pool, logger)
 		batch.Register(mux, pool, logger)
+		ledger.Register(mux, pool, logger)
+		settlement.Register(mux, pool, logger)
 	}
 
 	return recoverPanics(logger, logRequests(logger, jsonMuxErrors(mux)))

@@ -9,6 +9,7 @@ import (
 
 	"github.com/clearset/backend/internal/api"
 	"github.com/clearset/backend/internal/audit"
+	"github.com/clearset/backend/internal/idempotency"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -29,14 +30,9 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger) {
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
-	key := r.Header.Get("Idempotency-Key")
-	if key == "" {
-		return api.NewError(http.StatusBadRequest, "idempotency_key_required",
-			"the Idempotency-Key header is required for POST /payments")
-	}
-	if !idempotencyKeyRe.MatchString(key) {
-		return api.NewError(http.StatusBadRequest, "idempotency_key_invalid",
-			"Idempotency-Key must be 1 to 255 printable ASCII characters without spaces")
+	key, err := idempotency.KeyFromRequest(r, "POST /payments")
+	if err != nil {
+		return err
 	}
 
 	var req createRequest
@@ -61,7 +57,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Location", "/api/v1/payments/"+p.ID)
 	if replayed {
-		w.Header().Set("Idempotency-Replayed", "true")
+		w.Header().Set(idempotency.ReplayedHeader, "true")
 	}
 	api.WriteJSON(w, http.StatusCreated, p)
 	return nil

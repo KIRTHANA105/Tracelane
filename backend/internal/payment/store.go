@@ -37,6 +37,13 @@ const columns = `id, external_ref, payer_bank_id, payee_bank_id, amount_minor, c
 	EXISTS (SELECT 1 FROM ledger_transactions lt WHERE lt.payment_id = payments.id AND lt.transaction_type = 'COMPENSATION'),
 	created_at, updated_at`
 
+// Columns is the SELECT list for Payment over table payments (unaliased);
+// pair it with Scan. Used by other packages that list payments.
+const Columns = columns
+
+// Scan reads one row selected with Columns.
+func Scan(row pgx.Row) (Payment, error) { return scan(row) }
+
 func scan(row pgx.Row) (Payment, error) {
 	var p Payment
 	err := row.Scan(&p.ID, &p.ExternalRef, &p.PayerBankID, &p.PayeeBankID, &p.AmountMinor, &p.Currency,

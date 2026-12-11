@@ -42,9 +42,16 @@ const (
 	StatusRunning    = "RUNNING"
 	StatusCompleted  = "COMPLETED"
 	StatusFailed     = "FAILED"
+	StatusCancelled  = "CANCELLED"
 )
 
-var Statuses = []string{StatusCreated, StatusCalculated, StatusRunning, StatusCompleted, StatusFailed}
+var Statuses = []string{StatusCreated, StatusCalculated, StatusRunning, StatusCompleted, StatusFailed, StatusCancelled}
+
+// RunLockSQL is the advisory-lock key of a batch's run ($1 = batch id). A
+// running batch holds it as a session lock on a dedicated connection for the
+// whole run; if the process dies, PostgreSQL closes the connection and
+// releases it. MarkFailed takes the same key to prove no runner is alive.
+const RunLockSQL = `hashtextextended('settlement_batch_run:' || $1::text, 0)`
 
 // openStatuses: a payment in a batch with one of these statuses cannot join another batch.
 const openStatuses = `('CREATED', 'CALCULATED', 'RUNNING')`
@@ -70,17 +77,18 @@ type Batch struct {
 	StartedAt        *time.Time `json:"started_at"`
 	CompletedAt      *time.Time `json:"completed_at"`
 	FailureReason    *string    `json:"failure_reason"`
+	CancelReason     *string    `json:"cancel_reason"`
 }
 
 const batchColumns = `b.id, b.batch_ref, b.strategy, b.status,
 	(SELECT count(*) FROM batch_payments bp WHERE bp.batch_id = b.id),
 	(SELECT COALESCE(sum(p.amount_minor), 0) FROM batch_payments bp JOIN payments p ON p.id = bp.payment_id WHERE bp.batch_id = b.id),
-	b.created_at, b.calculated_at, b.started_at, b.completed_at, b.failure_reason`
+	b.created_at, b.calculated_at, b.started_at, b.completed_at, b.failure_reason, b.cancel_reason`
 
 func scanBatch(row pgx.Row) (Batch, error) {
 	var b Batch
 	err := row.Scan(&b.ID, &b.BatchRef, &b.Strategy, &b.Status, &b.PaymentCount, &b.TotalAmountMinor,
-		&b.CreatedAt, &b.CalculatedAt, &b.StartedAt, &b.CompletedAt, &b.FailureReason)
+		&b.CreatedAt, &b.CalculatedAt, &b.StartedAt, &b.CompletedAt, &b.FailureReason, &b.CancelReason)
 	return b, err
 }
 
@@ -423,8 +431,28 @@ func bankState(ctx context.Context, q db.DBTX, ids map[string]bool) (map[string]
 // Each attempt is its own transaction (settlement.SettleOne), so payments
 // settled before a failure stay settled and consistent.
 func Run(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, id, actor string) (Results, error) {
+	// Liveness lock first, so a batch is never RUNNING without a live holder.
+	lockConn, err := pool.Acquire(ctx)
+	if err != nil {
+		return Results{}, err
+	}
+	defer lockConn.Release()
+	var locked bool
+	if err := lockConn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+RunLockSQL+`)`, id).Scan(&locked); err != nil {
+		return Results{}, err
+	}
+	if !locked {
+		return Results{}, runInProgress()
+	}
+	defer func() {
+		if _, err := lockConn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(`+RunLockSQL+`)`, id); err != nil {
+			logger.Error("release batch run lock", "batch_id", id, "error", err)
+			lockConn.Conn().Close(context.WithoutCancel(ctx)) // closing the session releases the lock
+		}
+	}()
+
 	var schedJSON []byte
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `UPDATE settlement_batches SET status = 'RUNNING', started_at = now()
 			WHERE id = $1 AND status = 'CALCULATED' RETURNING schedule`, id).Scan(&schedJSON)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -474,6 +502,73 @@ func Run(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, id, actor
 		return Results{}, err
 	}
 	return GetResults(ctx, pool, id)
+}
+
+func runInProgress() error {
+	return api.NewError(http.StatusConflict, "batch_run_in_progress", "a run of this batch is in progress")
+}
+
+// Cancel moves a CREATED or CALCULATED batch to CANCELLED. A cancelled batch is
+// closed, so its payments are free to join another batch; they keep their
+// status (QUEUED or DELAYED). The row lock serialises cancel with run.
+func Cancel(ctx context.Context, tx pgx.Tx, id, reason, actor string) (Detail, error) {
+	var status string
+	err := tx.QueryRow(ctx, `SELECT status FROM settlement_batches WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Detail{}, notFound()
+	}
+	if err != nil {
+		return Detail{}, err
+	}
+	if status != StatusCreated && status != StatusCalculated {
+		return Detail{}, statusConflict("cancel", status, "CREATED or CALCULATED")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE settlement_batches SET status = 'CANCELLED', completed_at = now(), cancel_reason = $2
+		WHERE id = $1`, id, reason); err != nil {
+		return Detail{}, err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Actor: actor, Action: "BATCH_CANCELLED", EntityType: "settlement_batch",
+		EntityID: id, Before: map[string]any{"status": status}, After: map[string]any{"status": StatusCancelled, "reason": reason}}); err != nil {
+		return Detail{}, err
+	}
+	return Get(ctx, tx, id)
+}
+
+// MarkFailed closes a RUNNING batch whose runner is gone (for example, the
+// server crashed mid-run) as FAILED with a reason. It refuses (409
+// batch_run_in_progress) while a live runner holds the batch's run lock, so a
+// slow but healthy run cannot be failed by mistake. Payments already settled
+// stay settled (each attempt committed on its own); the rest keep their
+// status and are released for other batches.
+func MarkFailed(ctx context.Context, tx pgx.Tx, id, reason, actor string) (Detail, error) {
+	var status string
+	err := tx.QueryRow(ctx, `SELECT status FROM settlement_batches WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Detail{}, notFound()
+	}
+	if err != nil {
+		return Detail{}, err
+	}
+	if status != StatusRunning {
+		return Detail{}, statusConflict("mark as failed", status, StatusRunning)
+	}
+	var free bool
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(`+RunLockSQL+`)`, id).Scan(&free); err != nil {
+		return Detail{}, err
+	}
+	if !free {
+		return Detail{}, runInProgress()
+	}
+	full := "MARKED_FAILED: " + reason
+	if _, err := tx.Exec(ctx, `UPDATE settlement_batches SET status = 'FAILED', completed_at = now(), failure_reason = $2
+		WHERE id = $1`, id, full); err != nil {
+		return Detail{}, err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Actor: actor, Action: "BATCH_MARKED_FAILED", EntityType: "settlement_batch",
+		EntityID: id, Before: map[string]any{"status": StatusRunning}, After: map[string]any{"status": StatusFailed, "failure_reason": full}}); err != nil {
+		return Detail{}, err
+	}
+	return Get(ctx, tx, id)
 }
 
 // runPasses attempts the remaining payments in schedule order, pass after

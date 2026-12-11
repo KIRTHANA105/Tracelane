@@ -1,5 +1,5 @@
 // Package settlement settles simulated payments one at a time, each in its own
-// short database transaction. See docs/phase3-plan.md Â§2â€“Â§3.
+// short database transaction. See docs/phase3-plan.md §2–§3.
 //
 // Lock order, the same on every code path that touches these rows:
 //
@@ -148,7 +148,7 @@ func settle(ctx context.Context, tx pgx.Tx, req Request) (Attempt, error) {
 }
 
 // delay keeps the payment in the queue with a reason (L8): QUEUED -> DELAYED,
-// or, if already DELAYED, a reason update without a status change (Â§3b).
+// or, if already DELAYED, a reason update without a status change (§3b).
 // paymentReason is the stable cause; attemptReason adds the detail seen now.
 func delay(ctx context.Context, tx pgx.Tx, req Request, p payment.Payment, paymentReason, attemptReason string) (Attempt, error) {
 	var err error
