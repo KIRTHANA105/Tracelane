@@ -19,6 +19,14 @@ call() {
   echo
 }
 field() { python -c "import json,sys; d=json.loads(sys.argv[1]); print(eval(sys.argv[2]))" "$LAST" "$1"; }
+wait_batch() { # batch id: the run is asynchronous (202); poll until the batch leaves RUNNING
+  local i st=""
+  for i in $(seq 1 150); do
+    st=$(curl -s "$API/clearing/batches/$1" | python -c "import json,sys; d=json.load(sys.stdin); print(d['status'], (d.get('failure_reason') or ''))")
+    case "$st" in RUNNING*) sleep 0.2 ;; *) break ;; esac
+  done
+  echo "  -> polled GET /clearing/batches/{id} $i time(s): $st"
+}
 pay() { # from to amount priority ref -> payment id
   curl -s -X POST "$API/payments" -H "$J" -H "Idempotency-Key: k5a-$TAG-$5" \
     --data-raw "{\"external_ref\":\"SIM-$TAG-$5\",\"payer_bank_id\":\"$1\",\"payee_bank_id\":\"$2\",\"amount_minor\":$3,\"currency\":\"INR\",\"priority\":$4}" \
@@ -54,10 +62,12 @@ echo
 call POST "/clearing/batches/$BID/calculate"
 call GET "/clearing/batches?status=CALCULATED&limit=1"
 MAX=300 call POST "/settlement/batches/$BID/run"
-echo "  -> batch: $(field "d['batch']['status']"), summary: $(field "d['summary']")"
+echo "  -> 202 Accepted, batch $(field "d['status']"); the passes run in the background"
+wait_batch "$BID"
 echo
 call POST "/settlement/batches/$BID/run"
 MAX=400 call GET "/settlement/batches/$BID/results"
+echo "  -> summary: $(field "d['summary']")"
 python - "$LAST" <<'PY'
 import json,sys
 d=json.loads(sys.argv[1])

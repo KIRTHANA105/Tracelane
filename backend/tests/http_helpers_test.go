@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -15,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/clearset/backend/internal/httpapi"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -29,8 +27,7 @@ type apiClient struct {
 func newAPI(t *testing.T) *apiClient {
 	t.Helper()
 	pool := migratedPool(t)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer(httpapi.NewRouter(logger, nil, pool))
+	srv := httptest.NewServer(newTestRouter(t, pool))
 	t.Cleanup(srv.Close)
 	return &apiClient{t: t, base: srv.URL, pool: pool}
 }

@@ -59,6 +59,9 @@ Startup order: `postgres` (healthy) → `migrate` (applies migrations, exits 0) 
 - `/api/v1/health` — liveness: 200 if the process is serving. Does not touch the DB.
 - `/api/v1/ready` — readiness: 200 only if the DB answers and the schema is at the
   expected migration version (not dirty); otherwise 503 with per-check results.
+  The backend's Docker healthcheck uses `/ready`, so `docker compose ps` shows it **unhealthy** while
+  PostgreSQL is down. Docker does not restart it for that; it recovers by itself when the DB is back.
+  PostgreSQL has `restart: unless-stopped`.
 
 Stop: `docker compose down`. Delete all local data too: `docker compose down -v`.
 
@@ -177,3 +180,7 @@ cd frontend && npm install && npm run dev      # BACKEND_URL defaults to http://
   Runs go in passes until nothing more settles. Netting is calculated and shown, not used to move money.
 - **A running batch holds a session advisory lock**, which PostgreSQL drops if the server dies. That makes
   "mark a stale run failed" safe without guessing from timeouts.
+- **Runs are asynchronous and capped.** `POST .../run` answers 202 and the client polls the batch. At most
+  2 runs at once (429 beyond that) and a 25 s deadline on every request (503 `service_busy`), so runs can
+  never take every database connection. A row lock that stays busy past 5 s becomes a not-settled attempt,
+  not a failed batch. Deferred review items are in [docs/known-issues.md](docs/known-issues.md).

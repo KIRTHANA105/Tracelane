@@ -7,12 +7,16 @@
 // routing: an unsupported method gets the backend's JSON 405, not a Next.js one.
 import type { NextRequest } from "next/server";
 
-const TIMEOUT_MS = 10_000;
+// Above the backend's 25 s request deadline, so the backend answers first
+// (with 503 service_busy if it ran out of time) and the proxy's own 502
+// backend_unreachable is left for a backend that does not answer at all.
+const TIMEOUT_MS = 30_000;
 const MAX_BODY_BYTES = 64 * 1024; // same limit as the Go backend
 
 // Only these headers cross the proxy. Cookies and auth headers are not forwarded yet.
 const FORWARD_REQUEST_HEADERS = ["accept", "content-type", "idempotency-key"];
-const FORWARD_RESPONSE_HEADERS = ["content-type", "location", "allow", "idempotency-replayed"];
+// retry-after: 429 run_capacity_reached and 503 service_busy tell clients when to retry.
+const FORWARD_RESPONSE_HEADERS = ["content-type", "location", "allow", "idempotency-replayed", "retry-after"];
 
 type Ctx = RouteContext<"/api/v1/[...path]">;
 

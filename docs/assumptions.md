@@ -64,8 +64,17 @@ simplification; change it here first if the model changes.
   reason; no money moves. DELAYED payments can be put in a later batch.
 - A batch run repeats its remaining payments in passes until a pass settles nothing, so a payment that is
   waiting for incoming money can settle later in the same run.
-- A batch with no runner left (server crash) stays RUNNING until an operator marks it FAILED with a reason.
-  There is no automatic timeout.
+- A batch run is **asynchronous** (202). At most `BATCH_MAX_CONCURRENT_RUNS` (default 2, max 4) batches run at
+  once; more get 429. With a pool of 10 connections and at most 2 per run, at least 2 connections are always
+  left for other requests.
+- A settlement attempt that waits longer than `SETTLEMENT_LOCK_TIMEOUT` (default 5 s) for a row lock is
+  **not an error**: it is recorded as a not-settled attempt (`LOCK_TIMEOUT`) and the run moves on. The busy
+  payment is retried in the next pass or a later batch.
+- Errors shown by the API never contain raw database text; the server log has it under a `ref`.
+- On a **graceful** stop (SIGTERM, `docker compose stop`), a running batch finishes its current attempt and
+  ends FAILED with `RUN_INTERRUPTED`; settled payments stay settled. The backend container gets 20 s to stop.
+- After a **hard** kill (crash, SIGKILL), a batch with no runner left stays RUNNING until an operator marks
+  it FAILED with a reason. There is no automatic timeout (see [known-issues.md](known-issues.md), M3).
 - **A payment is in at most one open batch (L12) is enforced in the application only.** Batch creation
   takes a transaction-scoped advisory lock and then excludes payments already in an open batch. There is
   no database constraint, because "open" is a property of the batch, not of the membership row; code that

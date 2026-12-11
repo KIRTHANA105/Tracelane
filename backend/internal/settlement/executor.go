@@ -3,7 +3,7 @@
 //
 // Lock order, the same on every code path that touches these rows:
 //
-//	payment row (FOR UPDATE) -> banks (FOR SHARE, ascending id) -> accounts (FOR UPDATE, ascending id)
+//	payment row (FOR NO KEY UPDATE) -> banks (FOR SHARE, ascending id) -> accounts (FOR UPDATE, ascending id)
 //
 // Because every transaction requests locks in this one global order, a cycle
 // of waits (a deadlock) cannot form, even when A->B and B->A settle at once.
@@ -18,15 +18,18 @@ import (
 	"github.com/clearset/backend/internal/ledger"
 	"github.com/clearset/backend/internal/payment"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Actor recorded in payment history for changes made by the settlement engine.
 const Actor = "system:settlement"
 
-// LockTimeout bounds how long one settlement waits for a row lock. A stuck
-// lock then fails that attempt with a clear error instead of hanging the run.
-const LockTimeout = "5s"
+// DefaultLockTimeout bounds how long one settlement waits for a row lock
+// (SETTLEMENT_LOCK_TIMEOUT overrides it). A stuck lock then fails that attempt
+// with SQLSTATE 55P03 instead of hanging the run; the batch runner records it
+// as a not-settled attempt (RecordLockConflict) and moves on.
+const DefaultLockTimeout = 5 * time.Second
 
 // Attempt results (settlement_attempts.result).
 const (
@@ -39,6 +42,8 @@ const (
 const (
 	ReasonInsufficientLiquidity = "INSUFFICIENT_LIQUIDITY"
 	ReasonNotEligible           = "PAYMENT_NOT_ELIGIBLE"
+	ReasonLockTimeout           = "LOCK_TIMEOUT"
+	ReasonLockConflict          = "LOCK_CONFLICT"
 )
 
 // Attempt is one recorded settlement attempt.
@@ -59,6 +64,8 @@ type Request struct {
 	BatchID   string
 	PaymentID string
 	PassNo    int
+	// LockTimeout for this attempt's row locks; zero means DefaultLockTimeout.
+	LockTimeout time.Duration
 }
 
 // SettleOne attempts to settle one payment in its own DB transaction and
@@ -79,10 +86,19 @@ func SettleOne(ctx context.Context, pool *pgxpool.Pool, req Request) (Attempt, e
 // caller commits). Exported so tests can interleave it with other
 // transactions in a fixed order. Use it in a transaction of its own.
 func SettleInTx(ctx context.Context, tx pgx.Tx, req Request) (Attempt, error) {
-	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+LockTimeout+`'`); err != nil {
+	if err := setLockTimeout(ctx, tx, req.LockTimeout); err != nil {
 		return Attempt{}, err
 	}
 	return settle(ctx, tx, req)
+}
+
+func setLockTimeout(ctx context.Context, tx pgx.Tx, d time.Duration) error {
+	if d <= 0 {
+		d = DefaultLockTimeout
+	}
+	// SET cannot take a bind parameter; the value is an integer we format.
+	_, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", d.Milliseconds()))
+	return err
 }
 
 func settle(ctx context.Context, tx pgx.Tx, req Request) (Attempt, error) {
@@ -194,7 +210,8 @@ func accountID(ctx context.Context, tx pgx.Tx, bankID, currency string) (string,
 }
 
 // recordAttempt inserts the attempt with the next attempt number. max()+1 is
-// safe because the caller holds the payment row lock (L9).
+// safe when the caller holds the payment row lock (L9); RecordLockConflict,
+// which cannot hold it, relies on the UNIQUE constraint and retries.
 func recordAttempt(ctx context.Context, tx pgx.Tx, req Request, result, reason string) (Attempt, error) {
 	a := Attempt{BatchID: req.BatchID, PaymentID: req.PaymentID, PassNo: req.PassNo, Result: result}
 	if reason != "" {
@@ -205,4 +222,53 @@ func recordAttempt(ctx context.Context, tx pgx.Tx, req Request, result, reason s
 		RETURNING id, seq, attempt_no, created_at`, req.BatchID, req.PaymentID, req.PassNo, result, a.Reason).
 		Scan(&a.ID, &a.Seq, &a.AttemptNo, &a.CreatedAt)
 	return a, err
+}
+
+// LockErrorReason reports whether err is a lock wait that gave up (55P03
+// lock_not_available, from lock_timeout) or a deadlock victim (40P01), and the
+// attempt reason to record for it. Either one means "busy now", not "broken":
+// the transaction rolled back as a whole, so nothing about the payment changed.
+func LockErrorReason(err error) (string, bool) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return "", false
+	}
+	switch pgErr.Code {
+	case "55P03":
+		return ReasonLockTimeout + ": payment or account busy", true
+	case "40P01":
+		return ReasonLockConflict + ": deadlock detected", true
+	}
+	return "", false
+}
+
+// RecordLockConflict records a QUEUED attempt for a payment whose settlement
+// gave up waiting for a lock (review finding M1). It runs in a new transaction
+// and deliberately does NOT lock the payment row: that lock is the thing that
+// was busy. The payment's status and reason are left unchanged.
+//
+// Without the payment lock, max(attempt_no)+1 can collide with a settlement
+// that commits at the same moment; the UNIQUE (payment_id, attempt_no)
+// constraint rejects the duplicate and we retry once with a fresh max.
+func RecordLockConflict(ctx context.Context, pool *pgxpool.Pool, req Request, reason string) (Attempt, error) {
+	var out Attempt
+	var err error
+	for try := 0; try < 2; try++ {
+		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			// The insert takes only FOR KEY SHARE on the payment row, which a
+			// settler's FOR NO KEY UPDATE does not block; bounded anyway.
+			if err := setLockTimeout(ctx, tx, req.LockTimeout); err != nil {
+				return err
+			}
+			var err error
+			out, err = recordAttempt(ctx, tx, req, ResultQueued, reason)
+			return err
+		})
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "settlement_attempts_payment_attempt_key" {
+			continue
+		}
+		return out, err
+	}
+	return out, err
 }

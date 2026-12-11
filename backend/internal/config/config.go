@@ -8,13 +8,23 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
 	DatabaseURL string
 	HTTPAddr    string
 	LogLevel    slog.Level
+	// MaxConcurrentRuns caps settlement batch runs in progress at once
+	// (BATCH_MAX_CONCURRENT_RUNS, 1-4, default 2). Each run uses up to two of
+	// the pool's 10 connections.
+	MaxConcurrentRuns int
+	// SettlementLockTimeout bounds one settlement attempt's wait for a row
+	// lock (SETTLEMENT_LOCK_TIMEOUT, a Go duration from 100ms to 30s,
+	// default 5s). A timeout is recorded as a not-settled attempt.
+	SettlementLockTimeout time.Duration
 }
 
 // Load reads configuration from the process environment.
@@ -28,6 +38,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DatabaseURL: strings.TrimSpace(getenv("DATABASE_URL")),
 		HTTPAddr:    strings.TrimSpace(getenv("HTTP_ADDR")),
 		LogLevel:    slog.LevelInfo,
+
+		MaxConcurrentRuns:     2,
+		SettlementLockTimeout: 5 * time.Second,
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
@@ -39,6 +52,20 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		if err := cfg.LogLevel.UnmarshalText([]byte(lvl)); err != nil {
 			return Config{}, fmt.Errorf("invalid LOG_LEVEL %q: %w", lvl, err)
 		}
+	}
+	if v := strings.TrimSpace(getenv("BATCH_MAX_CONCURRENT_RUNS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 4 {
+			return Config{}, fmt.Errorf("invalid BATCH_MAX_CONCURRENT_RUNS %q: must be 1 to 4", v)
+		}
+		cfg.MaxConcurrentRuns = n
+	}
+	if v := strings.TrimSpace(getenv("SETTLEMENT_LOCK_TIMEOUT")); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 100*time.Millisecond || d > 30*time.Second {
+			return Config{}, fmt.Errorf("invalid SETTLEMENT_LOCK_TIMEOUT %q: must be a duration from 100ms to 30s", v)
+		}
+		cfg.SettlementLockTimeout = d
 	}
 	return cfg, nil
 }

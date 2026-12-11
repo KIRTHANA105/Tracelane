@@ -28,7 +28,7 @@ at the end of the ledger, settlement, concurrency, race, batch and step-5b tests
 | L6 | No deadlocks when settlements cross | lock order payment → banks → accounts (by id) | `TestConcurrencyC_NoDeadlocks` (A→B and B→A at once: zero `40P01`) |
 | L7 | A settlement is exactly a payer debit and a payee credit of the payment amount, in the same transaction as SETTLED | DB deferred check | `TestLedgerCore` ("L7 settlement legs …"); `TestSettlementExecutor` ("L7 …"); the SETTLED subtests of `TestMigrationsAndInvariants` |
 | L8 | A payment that cannot settle stays queued (DELAYED) with a reason, and no money moves | executor | `TestSettlementExecutor` ("L8 insufficient liquidity …", "L8 inactive payee bank …") |
-| L9 | Attempts are numbered 1, 2, 3… per payment with no gaps, also under concurrency | payment row lock + unique `(payment_id, attempt_no)` | `TestConcurrencyAttemptNumbering`; attempt numbers checked in `TestConcurrencyB_NoDoubleSettlement` |
+| L9 | Attempts are numbered 1, 2, 3… per payment with no gaps, also under concurrency | payment row lock + unique `(payment_id, attempt_no)`; a lock-timeout attempt (M1) is recorded without the payment lock, so there the unique constraint decides and the insert retries once | `TestConcurrencyAttemptNumbering`; attempt numbers checked in `TestConcurrencyB_NoDoubleSettlement` |
 | L10 | A correction exactly mirrors the original; at most one per original; a correction is never corrected | DB deferred check + `UNIQUE (compensates_id)` + row lock | `TestLedgerCore` ("L10 …" ×3, including concurrent and DB-level); `TestCompensationL10` (API, 8 concurrent → exactly one 201) |
 | L10a | A correction never makes a participant account negative | app check under lock (409) + DB CHECK backstop | `TestLedgerCore` ("L10a …" ×3); `TestSettlementExecutor` ("L10a …"); `TestCompensationL10` ("409 when the payee no longer has the money") |
 | L11 | Liquidity is balanced against the funding source, cannot overdraw, and is idempotent | app + DB deferred check + idempotency key | `TestLedgerCore` ("L11 …" ×4); `TestLiquidityL11` (balanced, conservation, overdraw 409 writes nothing, replay, 10 concurrent with one key → 1 transaction, key reuse 422) |
@@ -49,6 +49,24 @@ proven by `TestLedgerCore` ("L18 …") and `TestSettlementExecutor` ("L18 … as
 - no idempotency claim on liquidity → a replay funds the account again (L11).
 
 Each safeguard was restored afterwards.
+
+## Review fixes (H1, H2, M1, M2, M7)
+
+After the step-6 review. The rest of the review is in [known-issues.md](known-issues.md).
+
+| Finding | Fix | Proven by |
+|---|---|---|
+| H1: concurrent runs could take every pool connection and freeze the API | at most `BATCH_MAX_CONCURRENT_RUNS` (2) runs, else 429 `run_capacity_reached`; every request has a 25 s deadline, a pool wait past it is 503 `service_busy`; each attempt has a 30 s deadline | `TestRunsDoNotStarveTheAPI` (6 runs at once: 2 × 202, 4 × 429, GET /banks still 200; **failed first**: everything timed out); `TestPoolWaitTimesOutWith503` |
+| H2: a long run outlived the HTTP request (and the proxy's 10 s) | run is asynchronous: 202 + `Location`, poll the batch; the proxy timeout is now 30 s, above the backend's 25 s | `TestRunIsAsynchronous` (**failed first**: POST blocked past 1.5 s); every batch test now uses 202-and-wait |
+| M3 (graceful part) | on shutdown, runs stop between attempts and end FAILED `RUN_INTERRUPTED`; `stop_grace_period: 20s` | `TestRunnerShutdownInterruptsRun` |
+| M1: one lock timeout failed the whole batch; raw error text in the API | a lock timeout (55P03) or deadlock (40P01) is a not-settled attempt (`QUEUED`, `LOCK_TIMEOUT: …`); the payment is unchanged and the run continues. Other errors: sanitized `INTERNAL_ERROR … (ref …)`, raw text only in the log under that ref. `SETTLEMENT_LOCK_TIMEOUT` is configurable | `TestLockTimeoutIsANotSettledAttempt` (P1's lock held: P2 settles, P1 gets LOCK_TIMEOUT attempts and stays QUEUED, batch COMPLETED, a later batch settles P1); `TestRunFailureIsSanitized`; `TestErrInternalIsSanitized` |
+| M2: failure path untested; byte truncation could split UTF-8 | `truncateRunes` (character boundary, invalid bytes → U+FFFD) | `TestTruncateRunes`; `TestRunFailureIsSanitized` (a real mid-run failure: FAILED, sanitized reason, first payment stays settled, run lock released, L1–L4 and L17 hold) |
+| M7: postgres had no restart policy; backend "healthy" with the DB down | postgres `restart: unless-stopped`; backend healthcheck on `/ready` (`/health` stays liveness) | manual demo (see the Stop 2 report): `kill 1` in postgres → restarted; `stop postgres` → backend unhealthy; `start` → healthy |
+
+One lock change came with M1. The payment lock is now `FOR NO KEY UPDATE`, not `FOR UPDATE`. It still
+serializes settlers of one payment (L5, L16 tests unchanged and passing), but it does not block the
+`FOR KEY SHARE` lock that inserting an attempt row takes through its foreign key. Without this change,
+recording "payment busy" would itself wait on the busy payment.
 
 ## How to run
 - `cd backend && go test ./...`, with `TEST_DATABASE_URL` set for the database tests (see README).

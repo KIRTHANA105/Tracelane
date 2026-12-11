@@ -40,6 +40,7 @@ object, be at most 64 KB, and contain no unknown fields.
 | 409 | `payment_in_open_batch` / `payment_not_eligible` / `batch_ref_taken` | batch creation conflicts |
 | 413 | `request_too_large` | body over 64 KB |
 | 415 | `unsupported_media_type` | Content-Type is not application/json |
+| 429 | `run_capacity_reached` | the maximum number of batch runs is already in progress (`details.max_concurrent_runs`); `Retry-After: 5` |
 | 422 | `bank_not_found` (POST /accounts, /payments) | referenced bank does not exist |
 | 422 | `idempotency_key_reused` | key already used with a different request (or on another endpoint or account) |
 | 422 | `system_bank_not_allowed` | the simulated funding-source bank (`SIMFUND`) cannot get accounts, send or receive payments |
@@ -47,6 +48,12 @@ object, be at most 64 KB, and contain no unknown fields.
 | 422 | `strategy_not_available` | `FEASIBLE_FIRST` / `CP_SAT` are not implemented yet (Phase 7) |
 | 422 | `no_eligible_payments` / `payment_not_found` (POST /clearing/batches) | nothing to put in a batch / a listed payment does not exist |
 | 500 | `internal_error` | unexpected error; details only in server logs |
+| 503 | `service_busy` | the request hit its 25 s deadline, usually waiting for a database connection; `Retry-After: 5`. Safe to retry: the request's transaction was rolled back |
+| 503 | `shutting_down` | POST /run while the server is stopping |
+
+Every request has a **25 s deadline** on the server. The Next.js proxy on :3000 waits up to 30 s, longer than
+the backend, so the client gets the backend's own answer (503 `service_busy` if the deadline was hit). The
+proxy returns its own 502 `backend_unreachable` only if the backend does not answer at all.
 
 **Lists** are paginated with a keyset cursor, newest first (the settlement queue is oldest first):
 `?limit=1..100` (default 50) and `?cursor=<page.next_cursor>`.
@@ -247,7 +254,7 @@ A batch takes a set of QUEUED/DELAYED payments, calculates clearing figures, fre
 | GET | `/clearing/batches/{id}` | | 200 detail: `members`, and once calculated `clearing` and `schedule` |
 | POST | `/clearing/batches/{id}/calculate` | | 200; CREATED → CALCULATED |
 | POST | `/clearing/batches/{id}/cancel` | `reason` (1–500) | 200; CREATED/CALCULATED → CANCELLED |
-| POST | `/settlement/batches/{id}/run` | | 200 results; CALCULATED → RUNNING → COMPLETED/FAILED |
+| POST | `/settlement/batches/{id}/run` | | **202** batch detail (status RUNNING) + `Location: /api/v1/clearing/batches/{id}`; finishes COMPLETED/FAILED in the background |
 | POST | `/settlement/batches/{id}/mark-failed` | `reason` (1–500) | 200; a stale RUNNING batch → FAILED |
 | GET | `/settlement/batches/{id}/results` | | 200 results |
 
@@ -270,9 +277,27 @@ per-pair `pairs[]`. Net positions sum to 0. Netting is **calculated and shown on
 (gross). It also freezes `schedule`, the payment order chosen by the strategy (FIFO: `created_at`, then id;
 PRIORITY: priority desc, deadline asc with no deadline last, `created_at`, id).
 
-**Run** is synchronous. It settles the schedule in passes: each pass attempts every payment not yet settled, in
-schedule order, each in its own DB transaction; the run stops after a pass that settles nothing. Every attempt
-records `pass_no`. A second concurrent run gets 409. The run continues if the client disconnects.
+**Run** is asynchronous. POST answers **202** as soon as the batch is RUNNING (it checks 404, 409 status
+and 409 `batch_run_in_progress` first); the client polls `GET /clearing/batches/{id}` until `status` is
+COMPLETED or FAILED, then reads `GET /settlement/batches/{id}/results`. The run settles the schedule in
+passes: each pass attempts every payment not yet settled, in schedule order, each in its own DB transaction;
+the run stops after a pass that settles nothing. Every attempt records `pass_no`.
+
+- **Capacity.** At most `BATCH_MAX_CONCURRENT_RUNS` (default 2) batches run at once; another run gets 429
+  `run_capacity_reached` with `Retry-After: 5`. This keeps runs from taking every database connection.
+- **Busy rows (lock timeout).** Each attempt waits at most `SETTLEMENT_LOCK_TIMEOUT` (default 5 s) for its
+  row locks. If another transaction holds the payment or an account longer, that attempt is recorded as
+  **not settled**: result `QUEUED`, reason `LOCK_TIMEOUT: payment or account busy` (or
+  `LOCK_CONFLICT: deadlock detected`). The payment's status and reason do not change, and the run goes on with
+  the next payment; the payment is tried again in the next pass, or in a later batch.
+- **Failure.** Any other error stops the run and ends the batch FAILED. `failure_reason` is sanitized: it never
+  contains raw database or internal error text, only
+  `INTERNAL_ERROR: pass N, payment <id>: unexpected error (ref <12 hex>); see server logs`. The server log
+  line with the same `ref` has the real error. Payments settled before the failure stay settled.
+- **Shutdown.** When the server stops, a running batch finishes its current attempt (one DB transaction) and
+  ends FAILED with `RUN_INTERRUPTED: server shut down during pass N; settled payments stay settled`. Run it
+  again by creating a new batch: the unsettled payments are released.
+- `failure_reason` is at most 1000 characters, cut on a character boundary (never inside a UTF-8 sequence).
 
 **Results**: `batch`, `summary` (`payments`, `passes`, `settled_count`, `settled_amount_minor`, `unsettled_count`,
 `unsettled_amount_minor`, `skipped_count`, `not_attempted_count`), `outcomes[]` per payment, and `attempts[]` in

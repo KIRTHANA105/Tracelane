@@ -19,6 +19,9 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+    # Review finding M7: if postgres crashes, Docker restarts it. The backend
+    # survives the outage (pgxpool opens fresh connections afterwards).
+    restart: unless-stopped
 
   # One-shot: applies SQL migrations, then exits. The API starts only after success.
   migrate:
@@ -40,18 +43,31 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
       HTTP_ADDR: ":8080"
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      BATCH_MAX_CONCURRENT_RUNS: ${BATCH_MAX_CONCURRENT_RUNS:-2}
+      SETTLEMENT_LOCK_TIMEOUT: ${SETTLEMENT_LOCK_TIMEOUT:-5s}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      # Liveness only; readiness (/ready) is reported, not used to restart.
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/health"]
+      # Readiness (M7): /ready checks the database, so the container shows
+      # "unhealthy" while postgres is down instead of a false "healthy".
+      # Plain Docker does not restart a container for being unhealthy, so this
+      # only reports; the process keeps running and recovers on its own.
+      # /health stays a pure liveness check (the process answers HTTP).
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/ready"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      # Unhealthy after 3 failed checks (about 15 s of DB outage); failures in
+      # the first 30 s after start do not count.
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
+    # On stop, the server refuses new runs, lets running batches finish their
+    # current attempt (closing them FAILED with RUN_INTERRUPTED) and drains
+    # HTTP: up to 8 s + 10 s. Docker's default 10 s would SIGKILL it first.
+    stop_grace_period: 20s
 
   frontend:
     build: ./frontend

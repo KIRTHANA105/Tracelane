@@ -11,8 +11,8 @@
 //	  - Calculate stores the clearing figures and freezes the planner's
 //	    schedule; run executes that stored schedule, so a run is deterministic
 //	    for the same batch and balances (L15).
-//	  - Run: repeated passes over the payments still waiting, until a pass
-//	    settles nothing (each attempt records its pass_no).
+//	  - Run (runner.go): asynchronous; repeated passes over the payments still
+//	    waiting, until a pass settles nothing (each attempt records its pass_no).
 package batch
 
 import (
@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -33,7 +32,6 @@ import (
 	"github.com/clearset/backend/internal/planner"
 	"github.com/clearset/backend/internal/settlement"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -425,85 +423,6 @@ func bankState(ctx context.Context, q db.DBTX, ids map[string]bool) (map[string]
 	return balances, statuses, rows.Err()
 }
 
-// Run executes a CALCULATED batch: CALCULATED -> RUNNING (its own short
-// transaction, so a concurrent second run gets 409), then repeated passes over
-// the stored schedule, then COMPLETED, or FAILED if an attempt hits an error.
-// Each attempt is its own transaction (settlement.SettleOne), so payments
-// settled before a failure stay settled and consistent.
-func Run(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, id, actor string) (Results, error) {
-	// Liveness lock first, so a batch is never RUNNING without a live holder.
-	lockConn, err := pool.Acquire(ctx)
-	if err != nil {
-		return Results{}, err
-	}
-	defer lockConn.Release()
-	var locked bool
-	if err := lockConn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+RunLockSQL+`)`, id).Scan(&locked); err != nil {
-		return Results{}, err
-	}
-	if !locked {
-		return Results{}, runInProgress()
-	}
-	defer func() {
-		if _, err := lockConn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(`+RunLockSQL+`)`, id); err != nil {
-			logger.Error("release batch run lock", "batch_id", id, "error", err)
-			lockConn.Conn().Close(context.WithoutCancel(ctx)) // closing the session releases the lock
-		}
-	}()
-
-	var schedJSON []byte
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `UPDATE settlement_batches SET status = 'RUNNING', started_at = now()
-			WHERE id = $1 AND status = 'CALCULATED' RETURNING schedule`, id).Scan(&schedJSON)
-		if errors.Is(err, pgx.ErrNoRows) {
-			var status string
-			if err := tx.QueryRow(ctx, `SELECT status FROM settlement_batches WHERE id = $1`, id).Scan(&status); errors.Is(err, pgx.ErrNoRows) {
-				return notFound()
-			} else if err != nil {
-				return err
-			}
-			return statusConflict("run", status, StatusCalculated)
-		}
-		if err != nil {
-			return err
-		}
-		return audit.Record(ctx, tx, audit.Event{Actor: actor, Action: "BATCH_RUN_STARTED", EntityType: "settlement_batch",
-			EntityID: id, Before: map[string]any{"status": StatusCalculated}, After: map[string]any{"status": StatusRunning}})
-	})
-	if err != nil {
-		return Results{}, err
-	}
-	var schedule []string
-	if err := json.Unmarshal(schedJSON, &schedule); err != nil {
-		return Results{}, err
-	}
-
-	runErr := runPasses(ctx, pool, id, schedule)
-
-	final, reason := StatusCompleted, (*string)(nil)
-	if runErr != nil {
-		final = StatusFailed
-		r := runErr.Error()
-		if len(r) > 1000 {
-			r = r[:1000]
-		}
-		reason = &r
-		logger.Error("settlement batch failed", "batch_id", id, "error", runErr)
-	}
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE settlement_batches SET status = $2, completed_at = now(), failure_reason = $3
-			WHERE id = $1 AND status = 'RUNNING'`, id, final, reason); err != nil {
-			return err
-		}
-		return audit.Record(ctx, tx, audit.Event{Actor: actor, Action: "BATCH_RUN_FINISHED", EntityType: "settlement_batch",
-			EntityID: id, Before: map[string]any{"status": StatusRunning}, After: map[string]any{"status": final, "failure_reason": reason}})
-	})
-	if err != nil {
-		return Results{}, err
-	}
-	return GetResults(ctx, pool, id)
-}
-
 func runInProgress() error {
 	return api.NewError(http.StatusConflict, "batch_run_in_progress", "a run of this batch is in progress")
 }
@@ -569,35 +488,6 @@ func MarkFailed(ctx context.Context, tx pgx.Tx, id, reason, actor string) (Detai
 		return Detail{}, err
 	}
 	return Get(ctx, tx, id)
-}
-
-// runPasses attempts the remaining payments in schedule order, pass after
-// pass, until a pass settles nothing or nothing remains. A payment leaves the
-// run when it settles or is SKIPPED (no longer eligible); one that cannot
-// settle yet (QUEUED) is retried in the next pass. At most len(schedule)+1
-// passes: every pass except the last settles at least one payment.
-func runPasses(ctx context.Context, pool *pgxpool.Pool, batchID string, remaining []string) error {
-	for pass := 1; len(remaining) > 0; pass++ {
-		settled := 0
-		var next []string
-		for _, pid := range remaining {
-			a, err := settlement.SettleOne(ctx, pool, settlement.Request{BatchID: batchID, PaymentID: pid, PassNo: pass})
-			if err != nil {
-				return fmt.Errorf("pass %d, payment %s: %w", pass, pid, err)
-			}
-			switch a.Result {
-			case settlement.ResultSettled:
-				settled++
-			case settlement.ResultQueued:
-				next = append(next, pid)
-			}
-		}
-		if settled == 0 {
-			return nil
-		}
-		remaining = next
-	}
-	return nil
 }
 
 // Outcome is one member's result in a batch, in schedule order.

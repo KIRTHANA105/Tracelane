@@ -23,6 +23,14 @@ field() { python -c "import json,sys; d=json.loads(sys.argv[1]); print(eval(sys.
 pay() { curl -s -X POST "$API/payments" -H "$J" -H "Idempotency-Key: k5b-$TAG-$4" \
   --data-raw "{\"external_ref\":\"SIM-$TAG-$4\",\"payer_bank_id\":\"$1\",\"payee_bank_id\":\"$2\",\"amount_minor\":$3,\"currency\":\"INR\"}" \
   | python -c "import json,sys; print(json.load(sys.stdin)['id'])"; }
+wait_batch() { # batch id: the run is asynchronous (202); poll until the batch leaves RUNNING
+  local i st=""
+  for i in $(seq 1 150); do
+    st=$(curl -s "$API/clearing/batches/$1" | python -c "import json,sys; d=json.load(sys.stdin); print(d['status'], (d.get('failure_reason') or ''))")
+    case "$st" in RUNNING*) sleep 0.2 ;; *) break ;; esac
+  done
+  echo "  -> polled GET /clearing/batches/{id} $i time(s): $st"
+}
 bal() { curl -s "$API/accounts/$1" | python -c "import json,sys; print(json.load(sys.stdin)['available_balance_minor'])"; }
 
 echo "################ $API ################"
@@ -51,7 +59,8 @@ call POST "/clearing/batches/$B1/cancel" '{"reason":"again"}'
 MAX=200 call POST /clearing/batches "{\"strategy\":\"FIFO\",\"payment_ids\":[\"$P1\",\"$P2\"]}"; B2=$(field "d['id']")
 echo "  -> payments released: the same two payments joined batch $B2"; echo
 curl -s -o /dev/null -X POST "$API/clearing/batches/$B2/calculate"
-MAX=0 call POST "/settlement/batches/$B2/run"; echo "  -> $(field "d['batch']['status']") $(field "d['summary']")"; echo
+MAX=0 call POST "/settlement/batches/$B2/run"; echo "  -> 202 Accepted, batch $(field "d['status']")"; wait_batch "$B2"
+echo "  -> summary: $(curl -s "$API/settlement/batches/$B2/results" | python -c "import json,sys; print(json.load(sys.stdin)['summary'])")"; echo
 
 echo "=== queue and attempts ==="
 MAX=1200 call GET "/settlement/queue?bank_id=$B"

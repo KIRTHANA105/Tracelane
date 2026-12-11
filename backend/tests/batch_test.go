@@ -239,15 +239,18 @@ func TestBatchL14StatusRules(t *testing.T) {
 			t.Fatalf("calculated batch: %s", calc.Raw)
 		}
 		expect409("POST", "/api/v1/clearing/batches/"+id+"/calculate") // twice
-		run := c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+id+"/run", nil, nil), 200)
-		if run.Body["batch"].(map[string]any)["status"] != "COMPLETED" {
-			t.Fatalf("run: %s", run.Raw)
+		started := c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+id+"/run", nil, nil), 202)
+		if started.str("status") != "RUNNING" || started.Header.Get("Location") != "/api/v1/clearing/batches/"+id {
+			t.Fatalf("run accepted: %s (Location %q)", started.Raw, started.Header.Get("Location"))
+		}
+		if st := c.waitForBatch(id); st != "COMPLETED" {
+			t.Fatalf("run ended %s", st)
 		}
 		expect409("POST", "/api/v1/settlement/batches/"+id+"/run")     // after completion
 		expect409("POST", "/api/v1/clearing/batches/"+id+"/calculate") // after completion
 	})
 
-	t.Run("two runs at once: exactly one runs, the other gets 409", func(t *testing.T) {
+	t.Run("two runs at once: exactly one starts (202), the other gets 409", func(t *testing.T) {
 		for round := range 3 {
 			payer, _ := simBank(t, pool, 1_000_000)
 			payee, _ := simBank(t, pool, 0)
@@ -260,8 +263,11 @@ func TestBatchL14StatusRules(t *testing.T) {
 			rs := c.sendConcurrently(2, "POST", "/api/v1/settlement/batches/"+id+"/run", func(int) any { return nil })
 			codes := []int{rs[0].Status, rs[1].Status}
 			slices.Sort(codes)
-			if !slices.Equal(codes, []int{200, 409}) {
-				t.Fatalf("round %d: statuses %v, want one 200 and one 409: %s | %s", round, codes, rs[0].Raw, rs[1].Raw)
+			if !slices.Equal(codes, []int{202, 409}) {
+				t.Fatalf("round %d: statuses %v, want one 202 and one 409: %s | %s", round, codes, rs[0].Raw, rs[1].Raw)
+			}
+			if st := c.waitForBatch(id); st != "COMPLETED" {
+				t.Fatalf("round %d: run ended %s", round, st)
 			}
 			// Each payment attempted exactly once: the second run did nothing.
 			if n := countRows(t, pool, `SELECT count(*) FROM settlement_attempts WHERE batch_id = $1`, id); n != 25 {
@@ -297,7 +303,7 @@ func TestBatchL14StatusRules(t *testing.T) {
 			_, err := tx.Exec(ctx, `UPDATE settlement_batches SET schedule = '[]', status = 'RUNNING', started_at = now() WHERE id = $1`, id)
 			return err
 		})
-		c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+id+"/run", nil, nil), 200)
+		c.runBatch(id)
 		expectConstraint(t, pool, "settlement_batches_status_transition", func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE settlement_batches SET status = 'RUNNING', completed_at = NULL WHERE id = $1`, id)
 			return err
@@ -366,7 +372,7 @@ func TestBatchMultiPassChain(t *testing.T) {
 
 	id := c.mustStatus(c.createBatch("FIFO", []string{p4, p3, p2, p1}), 201).str("id")
 	c.mustStatus(c.do("POST", "/api/v1/clearing/batches/"+id+"/calculate", nil, nil), 200)
-	run := c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+id+"/run", nil, nil), 200)
+	run := c.runBatch(id)
 
 	got := resultAttempts(run)
 	var lines []string
@@ -442,8 +448,7 @@ func TestBatchDeterminismL15(t *testing.T) {
 		}
 		id := c.mustStatus(c.createBatch("PRIORITY", ids), 201).str("id")
 		calc := c.mustStatus(c.do("POST", "/api/v1/clearing/batches/"+id+"/calculate", nil, nil), 200)
-		c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+id+"/run", nil, nil), 200)
-		res := c.mustStatus(c.do("GET", "/api/v1/settlement/batches/"+id+"/results", nil, nil), 200)
+		res := c.runBatch(id)
 		var seq []string
 		for _, a := range resultAttempts(res) {
 			code, _, _ := strings.Cut(a.reason, ":")

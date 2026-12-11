@@ -62,8 +62,15 @@ func Get(ctx context.Context, q db.DBTX, id string) (Payment, error) {
 
 // GetForUpdate reads a payment and locks its row until the caller's
 // transaction ends (settlement: one settler per payment).
+//
+// FOR NO KEY UPDATE, not FOR UPDATE: it still conflicts with itself (and with
+// any UPDATE of the row), so settlers of one payment queue up, but it does not
+// block the FOR KEY SHARE lock that inserting a child row (an attempt or a
+// history row, which reference payments) takes. Settlement never changes the
+// payment's key. This lets the batch runner record "lock busy" for a payment
+// while another transaction holds the payment lock (review finding M1).
 func GetForUpdate(ctx context.Context, tx pgx.Tx, id string) (Payment, error) {
-	p, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM payments WHERE id = $1 FOR UPDATE`, id))
+	p, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM payments WHERE id = $1 FOR NO KEY UPDATE`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Payment{}, api.NotFound("payment_not_found", "payment not found")
 	}

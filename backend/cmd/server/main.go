@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/clearset/backend/internal/batch"
 	"github.com/clearset/backend/internal/config"
 	"github.com/clearset/backend/internal/db"
 	"github.com/clearset/backend/internal/health"
@@ -95,9 +96,11 @@ func serve(cfg config.Config, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	runner := batch.NewRunner(pool, logger, batch.RunnerConfig{MaxConcurrent: cfg.MaxConcurrentRuns, LockTimeout: cfg.SettlementLockTimeout})
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(logger, []health.Check{db.PingCheck(pool), db.SchemaCheck(pool, expected)}, pool),
+		Addr: cfg.HTTPAddr,
+		Handler: httpapi.NewRouter(logger, []health.Check{db.PingCheck(pool), db.SchemaCheck(pool, expected)}, pool,
+			httpapi.Options{Runner: runner}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -118,6 +121,14 @@ func serve(cfg config.Config, logger *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 		logger.Info("shutting down")
+		// Batch runs first: refuse new runs, stop running ones between
+		// attempts (each ends FAILED with RUN_INTERRUPTED) and wait for them.
+		// One attempt takes at most the 5 s lock timeout, plus the final write.
+		runsCtx, cancelRuns := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancelRuns()
+		if err := runner.Shutdown(runsCtx); err != nil {
+			logger.Error("batch runs did not stop in time; they stay RUNNING until marked failed", "error", err)
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)

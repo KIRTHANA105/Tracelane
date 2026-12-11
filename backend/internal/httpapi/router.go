@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -17,9 +18,30 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// RequestTimeout is the deadline of every API request, below the server's
+// 30 s WriteTimeout: a request waiting for a database connection gets a 503
+// service_busy instead of waiting forever (review finding H1).
+const RequestTimeout = 25 * time.Second
+
+// Options configures NewRouter. Zero values take the defaults.
+type Options struct {
+	// Runner runs settlement batches in the background. If nil (and pool is
+	// set), a runner with default settings is created.
+	Runner *batch.Runner
+	// RequestTimeout overrides the default request deadline.
+	RequestTimeout time.Duration
+}
+
 // NewRouter builds the /api/v1 HTTP handler. pool may be nil in unit tests
 // that only exercise the health endpoints and middleware.
-func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpool.Pool) http.Handler {
+func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpool.Pool, opts ...Options) http.Handler {
+	var o Options
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if o.RequestTimeout <= 0 {
+		o.RequestTimeout = RequestTimeout
+	}
 	mux := http.NewServeMux()
 
 	hh := &healthHandler{logger: logger, checks: readinessChecks}
@@ -30,12 +52,26 @@ func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpoo
 		bank.Register(mux, pool, logger)
 		account.Register(mux, pool, logger)
 		payment.Register(mux, pool, logger)
-		batch.Register(mux, pool, logger)
+		runner := o.Runner
+		if runner == nil {
+			runner = batch.NewRunner(pool, logger, batch.RunnerConfig{})
+		}
+		batch.Register(mux, pool, logger, runner)
 		ledger.Register(mux, pool, logger)
 		settlement.Register(mux, pool, logger)
 	}
 
-	return recoverPanics(logger, logRequests(logger, jsonMuxErrors(mux)))
+	return recoverPanics(logger, logRequests(logger, withDeadline(o.RequestTimeout, jsonMuxErrors(mux))))
+}
+
+// withDeadline bounds every request, including its waits for a database
+// connection. Background work (batch runs) uses its own contexts.
+func withDeadline(d time.Duration, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), d)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 type statusRecorder struct {

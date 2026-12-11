@@ -18,10 +18,11 @@ import (
 type Handler struct {
 	pool   *pgxpool.Pool
 	logger *slog.Logger
+	runner *Runner
 }
 
-func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger) {
-	h := &Handler{pool: pool, logger: logger}
+func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger, runner *Runner) {
+	h := &Handler{pool: pool, logger: logger, runner: runner}
 	mux.HandleFunc("POST /api/v1/clearing/batches", api.Handler(logger, h.create))
 	mux.HandleFunc("GET /api/v1/clearing/batches", api.Handler(logger, h.list))
 	mux.HandleFunc("GET /api/v1/clearing/batches/{id}", api.Handler(logger, h.get))
@@ -213,13 +214,15 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// The run must finish even if the client disconnects; otherwise the batch
-	// would stay RUNNING with only part of its payments attempted.
-	res, err := Run(context.WithoutCancel(r.Context()), h.pool, h.logger, id, audit.ActorUnauthenticated)
+	// 202: the run continues in the background, independent of this request.
+	// Progress: GET /clearing/batches/{id} (RUNNING -> COMPLETED | FAILED) and
+	// GET /settlement/batches/{id}/results.
+	d, err := h.runner.Start(r.Context(), id, audit.ActorUnauthenticated)
 	if err != nil {
 		return err
 	}
-	api.WriteJSON(w, http.StatusOK, res)
+	w.Header().Set("Location", "/api/v1/clearing/batches/"+id)
+	api.WriteJSON(w, http.StatusAccepted, d)
 	return nil
 }
 

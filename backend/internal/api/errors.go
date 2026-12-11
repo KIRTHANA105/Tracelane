@@ -4,10 +4,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -25,9 +27,19 @@ type Error struct {
 	Message string
 	Fields  []FieldError
 	Details map[string]any
+	// RetryAfter, if > 0, is sent as the Retry-After header (seconds).
+	RetryAfter int
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// serviceBusy is returned when a request's deadline passes while it waits
+// for the database.
+func serviceBusy() *Error {
+	e := NewError(http.StatusServiceUnavailable, "service_busy", "the service is busy; retry later")
+	e.RetryAfter = 5
+	return e
+}
 
 // NewError builds a client-safe error.
 func NewError(status int, code, message string) *Error {
@@ -79,6 +91,9 @@ func WriteErr(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err e
 		logger.Error("internal error", "method", r.Method, "path", r.URL.Path, "error", err)
 		apiErr = NewError(http.StatusInternalServerError, "internal_error", "internal server error")
 	}
+	if apiErr.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(apiErr.RetryAfter))
+	}
 	WriteJSON(w, apiErr.Status, errorBody{Error: errorPayload{
 		Code: apiErr.Code, Message: apiErr.Message, Fields: apiErr.Fields, Details: apiErr.Details,
 	}})
@@ -90,6 +105,11 @@ func AsError(err error) *Error {
 	var apiErr *Error
 	if errors.As(err, &apiErr) {
 		return apiErr
+	}
+	// The request's deadline passed while it waited for the database (for
+	// example, for a free pool connection): a retryable 503, not a 500.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return serviceBusy()
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {

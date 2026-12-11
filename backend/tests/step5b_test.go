@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/clearset/backend/internal/batch"
 )
@@ -456,7 +457,7 @@ func TestBatchCancel(t *testing.T) {
 	// A COMPLETED batch cannot be cancelled.
 	b3 := c.mustStatus(c.createBatch("FIFO", []string{p1, p2}), 201).str("id")
 	c.mustStatus(c.do("POST", "/api/v1/clearing/batches/"+b3+"/calculate", nil, nil), 200)
-	c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+b3+"/run", nil, nil), 200)
+	c.runBatch(b3)
 	if r := cancel(b3, "too late"); r.Status != 409 || r.errCode() != "batch_status_conflict" {
 		t.Fatalf("cancel COMPLETED: %d %s", r.Status, r.Raw)
 	}
@@ -541,7 +542,7 @@ func TestBatchMarkStaleRunFailed(t *testing.T) {
 	}
 	next := c.mustStatus(c.createBatch("FIFO", []string{p}), 201).str("id")
 	c.mustStatus(c.do("POST", "/api/v1/clearing/batches/"+next+"/calculate", nil, nil), 200)
-	run := c.mustStatus(c.do("POST", "/api/v1/settlement/batches/"+next+"/run", nil, nil), 200)
+	run := c.runBatch(next)
 	if st, _ := paymentStatus(t, pool, p); st != "SETTLED" {
 		t.Fatalf("payment after rerun in a new batch: %s; %s", st, run.Raw)
 	}
@@ -552,12 +553,15 @@ func TestBatchMarkStaleRunFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Release()
+	// The background run releases the lock just after writing COMPLETED.
 	var free bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+batch.RunLockSQL+`)`, next).Scan(&free); err != nil {
-		t.Fatal(err)
+	for deadline := time.Now().Add(2 * time.Second); !free && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+batch.RunLockSQL+`)`, next).Scan(&free); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !free {
-		t.Fatal("run lock still held after the run finished")
+		t.Fatal("run lock still held 2s after the run finished")
 	}
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock_all()`); err != nil {
 		t.Fatal(err)
