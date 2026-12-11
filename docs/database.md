@@ -1,4 +1,4 @@
-# Database design (Phases 1–2)
+# Database design (Phases 1–3)
 
 PostgreSQL 16 is the source of truth. Schema lives in `backend/migrations/`
 (golang-migrate, each file wrapped in `BEGIN … COMMIT`, with matching `down`).
@@ -24,6 +24,9 @@ PostgreSQL 16 is the source of truth. Schema lives in `backend/migrations/`
 | 000006 | `scenarios`, `scenario_results` |
 | 000007 | `audit_events` |
 | 000008 | Phase 2 payment core: `audit_events.seq`, `payments.status_reason`, `banks.updated_at`, transition graph, guards (below) |
+| 000009 | Phase 3 financial engine: `banks.is_system`, `accounts.kind`, `SIMFUND` funding source, balance trigger, ledger shape checks, `ledger_transactions.compensates_id` / `description`, `batch_payments`, `settlement_attempts.pass_no` |
+| 000010 | Batch runs: `settlement_batches.calculated_at` / `clearing_result` / `schedule` / `failure_reason`, batch status graph, fixed membership, `settlement_attempts.seq`, attempts append-only |
+| 000011 | Batch cancel: `CANCELLED` status, `cancel_reason` |
 
 Columns added beyond the spec list: `settlement_batches.created_at` (ordering
 before a batch starts); `audit_events.seq`, `payments.status_reason`,
@@ -72,7 +75,6 @@ debits to equal `payments.amount_minor`.
 ## Known gaps (scheduled)
 
 - `scenarios.base_snapshot_id` is a plain UUID; the `snapshots` table and FK come in Phase 6.
-- `batch_payments` (batch membership) and the simulated funding-source account come in Phase 3.
 - `audit_events.actor` is plain text until users/auth exist.
 
 ## Phase 2 notes
@@ -87,3 +89,42 @@ debits to equal `payments.amount_minor`.
 - **Idempotency and duplicates under concurrency:** both use `INSERT … ON CONFLICT DO NOTHING`.
   PostgreSQL makes a conflicting insert wait for the other transaction to finish, so the outcome
   is decided by the database, not by a check-then-insert race in Go.
+
+## Phase 3 notes
+
+### Database-enforced invariants (added in 000009–000011)
+
+| Invariant | Mechanism |
+|---|---|
+| Balances change only through ledger entries (L2) | `AFTER INSERT` trigger `ledger_entries_apply_balance` adds `credit − debit` to the account; `accounts_guard_update` rejects any other balance write (it allows only writes made from inside a trigger, `pg_trigger_depth() >= 2`) |
+| Accounts open at 0 | `accounts_guard_insert` |
+| Money is conserved (L3) | the `SIMFUND` system bank has one `FUNDING_SOURCE` account per currency (`accounts_one_funding_source_per_currency`), the only account allowed to go negative; every transaction balances, so all balances sum to 0 |
+| Participant balances ≥ 0 (L4) | `accounts_available_non_negative`: `kind = 'FUNDING_SOURCE' OR available_balance >= 0` |
+| Ledger shape (L1, L7, L10, L11) | deferred function `ledger_assert_valid`, run at COMMIT for every new ledger transaction: balanced with ≥ 2 entries; `SETTLEMENT` = exactly a payer debit and a payee credit of the payment amount, payment SETTLED; `LIQUIDITY_ADJUSTMENT` = one participant account against the funding source; `COMPENSATION` = the exact mirror of a non-compensation original, same payment |
+| At most one correction per transaction | `UNIQUE (compensates_id)`; `compensates_id` set ⇔ type `COMPENSATION` |
+| System bank cannot pay or be paid | `payments_guard_insert`; `banks_guard_system` keeps `SIMFUND` immutable and stops new system banks |
+| DELAYED reason changes without a status change (L18) | `payments_guard_update` allows a reason-only update only while DELAYED; the app writes a `STATUS_REASON_CHANGED` history row |
+| Batch status graph | `settlement_batch_transition_allowed` + `settlement_batches_guard_update` (identity fields immutable, every update a graph step); CHECKs tie timestamps, `clearing_result`, `schedule`, `failure_reason` and `cancel_reason` to the status |
+| Batch membership fixed after creation | `batch_payments_guard_insert` (only while CREATED); `batch_payments` and `settlement_attempts` are append-only |
+| Attempts have a global order | `settlement_attempts.seq` identity; `(payment_id, attempt_no)` unique |
+
+**Not enforced in the database:** "a payment is in at most one open batch" (L12). A partial unique index
+cannot express it, because "open" is a property of the batch row, not of `batch_payments`. Batch creation
+serialises on a transaction advisory lock and then checks with a query. See `docs/assumptions.md`.
+
+### Lock order
+Every code path that locks more than one kind of row uses one global order:
+**payment (`FOR UPDATE`) → banks (`FOR SHARE`, ascending id) → accounts (`FOR UPDATE`, ascending id)**.
+Liquidity and compensation lock only accounts (compensation first locks the original ledger row). Because
+everyone requests locks in the same order, a cycle of waits cannot form; the concurrency test with crossing
+A→B / B→A settlements sees zero deadlocks. Each settlement sets `lock_timeout = '5s'`.
+
+### Legacy balances
+000009 found balances written before the ledger existed and posted an opening `LIQUIDITY_ADJUSTMENT` for each
+from the funding source, so every balance equals Σcredits − Σdebits afterwards. Down/up cycles do not duplicate it.
+
+### Advisory locks
+- Batch creation: `pg_advisory_xact_lock` on one fixed key, so two creations never pick the same payments.
+- Batch run: a session lock on `hashtextextended('settlement_batch_run:' || batch_id, 0)`, held on a dedicated
+  pooled connection for the whole run. PostgreSQL releases it if the process dies, which is how
+  `mark-failed` tells a crashed run from a slow one.

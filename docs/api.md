@@ -1,4 +1,4 @@
-# ClearSet API (Phase 2)
+# ClearSet API (Phases 2–3)
 
 Base path `/api/v1`. All data is **simulated**. Requests and responses are JSON.
 There is no authentication yet; every change is recorded with actor `"unauthenticated"`.
@@ -24,21 +24,31 @@ object, be at most 64 KB, and contain no unknown fields.
 |---|---|---|
 | 400 | `validation_failed` | invalid field, query parameter or path id (see `fields`) |
 | 400 | `malformed_json` | body is not exactly one JSON object |
-| 400 | `idempotency_key_required` / `idempotency_key_invalid` | POST /payments without a valid key |
+| 400 | `idempotency_key_required` / `idempotency_key_invalid` | POST /payments or POST /accounts/{id}/liquidity without a valid key |
 | 404 | `not_found` | no route matches the path |
-| 404 | `bank_not_found` / `account_not_found` / `payment_not_found` | resource does not exist |
+| 404 | `bank_not_found` / `account_not_found` / `payment_not_found` / `batch_not_found` / `ledger_transaction_not_found` | resource does not exist |
 | 405 | `method_not_allowed` | route exists but not for this method (`Allow` header lists methods) |
 | 409 | `bank_code_taken` / `account_exists` | uniqueness conflict |
 | 409 | `duplicate_payment` | same payer already used this `external_ref` (`details.existing_payment_id`) |
 | 409 | `transition_not_allowed` | status change not in the graph / action not available in this status |
 | 409 | `stale_status` | the payment changed while this request ran; re-read and retry |
+| 409 | `insufficient_balance` | a withdrawal larger than the available balance (`details.available_minor`, `requested_minor`) |
+| 409 | `compensation_insufficient_balance` | reversing would make a participant account negative (`details.accounts[]`) |
+| 409 | `already_compensated` / `cannot_compensate_compensation` | a ledger transaction is corrected at most once; a correction is never corrected |
+| 409 | `batch_status_conflict` | batch action not allowed in its current status (`details.status`, `required_status`) |
+| 409 | `batch_run_in_progress` | a live runner holds this batch's run lock |
+| 409 | `payment_in_open_batch` / `payment_not_eligible` / `batch_ref_taken` | batch creation conflicts |
 | 413 | `request_too_large` | body over 64 KB |
 | 415 | `unsupported_media_type` | Content-Type is not application/json |
 | 422 | `bank_not_found` (POST /accounts, /payments) | referenced bank does not exist |
-| 422 | `idempotency_key_reused` | key already used with a different request |
+| 422 | `idempotency_key_reused` | key already used with a different request (or on another endpoint or account) |
+| 422 | `system_bank_not_allowed` | the simulated funding-source bank (`SIMFUND`) cannot get accounts, send or receive payments |
+| 422 | `funding_source_not_adjustable` | liquidity is adjusted on participant accounts only |
+| 422 | `strategy_not_available` | `FEASIBLE_FIRST` / `CP_SAT` are not implemented yet (Phase 7) |
+| 422 | `no_eligible_payments` / `payment_not_found` (POST /clearing/batches) | nothing to put in a batch / a listed payment does not exist |
 | 500 | `internal_error` | unexpected error; details only in server logs |
 
-**Lists** are paginated with a keyset cursor, newest first:
+**Lists** are paginated with a keyset cursor, newest first (the settlement queue is oldest first):
 `?limit=1..100` (default 50) and `?cursor=<page.next_cursor>`.
 ```json
 {"data":[...],"page":{"limit":50,"next_cursor":"eyJ0Ijoi..."}}
@@ -61,7 +71,8 @@ Unknown query parameters are rejected (400), so typos are not silently ignored.
 | PATCH | `/banks/{id}` | `name` and/or `status`. `bank_code` is immutable (400) | 200 bank; no-op patches write no audit row |
 
 ## Accounts
-Balances are read-only in Phase 2: accounts open at 0 and money only enters through the ledger (Phase 3).
+Accounts open at 0. Balances are never written directly: they change only through ledger entries
+(liquidity adjustments, settlements, compensations), applied by a database trigger.
 
 | Method | Path | Body / query | Success |
 |---|---|---|---|
@@ -69,12 +80,33 @@ Balances are read-only in Phase 2: accounts open at 0 and money only enters thro
 | GET | `/accounts` | `bank_id`, `currency`, `limit`, `cursor` | 200 list |
 | GET | `/accounts/{id}` | | 200 |
 
-Account fields: `id`, `bank_id`, `currency`, `available_balance_minor`, `reserved_balance_minor`, `created_at`.
+| POST | `/accounts/{id}/liquidity` | header `Idempotency-Key`; `direction` (`TOP_UP` / `WITHDRAW`), `amount_minor` (1–10¹⁵), `reason` (1–500) | 201 `{ledger_transaction, account}` |
+
+Account fields: `id`, `bank_id`, `currency`, `kind` (`PARTICIPANT` or `FUNDING_SOURCE`), `available_balance_minor`,
+`reserved_balance_minor` (always 0 in Phase 3), `created_at`.
+
+### POST /accounts/{id}/liquidity
+Moves simulated money between a participant account and the funding source (`SIMFUND`) as one balanced
+`LIQUIDITY_ADJUSTMENT` ledger transaction: `TOP_UP` debits the funding source and credits the account,
+`WITHDRAW` the reverse. All balances, including the funding source (which may be negative), sum to 0.
+
+| Result | Meaning |
+|---|---|
+| 201 | done; `ledger_transaction` with its two entries, `account` after the change; `Location` → the ledger transaction |
+| 201 + `Idempotency-Replayed: true` | same key, same account and body: the original ledger transaction, and the account as it is **now** |
+| 409 `insufficient_balance` | withdrawal beyond the available balance; nothing written, key not used up |
+| 422 `idempotency_key_reused` | same key with a different body, account or endpoint |
+| 422 `funding_source_not_adjustable` | the account is the funding source |
+| 404 `account_not_found` | |
+
+Idempotency works exactly as for payments (below); the fingerprint covers the path (so the account id) and the
+normalised body. The bank's status is not checked (see assumptions).
 
 ## Payments
 Payment fields: `id`, `external_ref`, `payer_bank_id`, `payee_bank_id`, `amount_minor`, `currency`,
 `priority` (1 lowest … 5 most urgent), `deadline_at` (nullable), `status`, `status_reason` (nullable),
-`created_at`, `updated_at`.
+`reversed` (true when its settlement was corrected by a compensating ledger transaction; the status stays
+`SETTLED`), `created_at`, `updated_at`.
 
 ### POST /payments
 Header `Idempotency-Key` (required, 1–255 printable ASCII characters, no spaces).
@@ -155,6 +187,102 @@ HELD      → QUEUED | FAILED | REJECTED
 DELAYED   → QUEUED | HELD | SETTLED* | FAILED
 SETTLED, REJECTED, FAILED → terminal
 ```
-\* settlement engine only (Phase 3), which must also write balanced ledger entries in the same DB transaction.
+\* settlement engine only, which writes the balanced settlement ledger entries in the same DB transaction.
 Enforced in Go (`internal/payment/statemachine.go`) and in PostgreSQL (`payment_transition_allowed`);
 a test checks the two agree on all 64 pairs.
+
+A DELAYED payment that fails another settlement attempt keeps its status; only `status_reason` changes, with a
+`STATUS_REASON_CHANGED` history event (from and to status both DELAYED). A reversed settlement adds a
+`SETTLEMENT_REVERSED` event.
+
+### GET /payments/{id}/attempts
+Every settlement attempt of the payment, in execution order (`seq`). 404 if the payment does not exist.
+```json
+{"payment_id":"…","data":[{"id":"…","seq":14,"batch_id":"…","payment_id":"…","attempt_no":1,"pass_no":1,
+  "result":"QUEUED","reason":"INSUFFICIENT_LIQUIDITY: payer SIMB needs 99999, available 30000","created_at":"…"}]}
+```
+`result`: `SETTLED`; `QUEUED` (not settled, the payment waits as DELAYED); `SKIPPED` (the payment was no longer
+QUEUED/DELAYED when the attempt locked it). `attempt_no` counts 1, 2, 3… per payment with no gaps.
+
+## Ledger (`/settlement/ledger`)
+Double-entry, append-only. A transaction has `id`, `transaction_type` (`SETTLEMENT`, `LIQUIDITY_ADJUSTMENT`,
+`COMPENSATION`), `payment_id`, `compensates_id`, `compensated_by_id`, `description`, `created_at`, and
+`entries` (`account_id`, `debit_minor`, `credit_minor`; exactly one of the two is positive). Debits equal
+credits in every transaction.
+
+| Method | Path | Body / query | Success |
+|---|---|---|---|
+| GET | `/settlement/ledger` | `account_id` (any entry on it), `payment_id`, `type` (repeatable), `limit`, `cursor` | 200 list, newest first |
+| GET | `/settlement/ledger/{id}` | | 200 |
+| POST | `/settlement/ledger/{id}/compensate` | `reason` (1–500) | 201 the compensating transaction |
+
+### POST /settlement/ledger/{id}/compensate
+Writes the exact mirror of the original (debits and credits swapped) as a `COMPENSATION`. Errors are never
+fixed by editing or deleting ledger rows.
+
+| Result | Meaning |
+|---|---|
+| 201 | compensation written; for a `SETTLEMENT`, the payment stays `SETTLED` with `reversed: true` |
+| 409 `compensation_insufficient_balance` | the mirror would make a participant account negative (e.g. the payee already spent the money); `details.accounts[]` = `{account_id, bank_code, required_minor, available_minor}`; nothing written. Add liquidity first. The funding source is exempt |
+| 409 `already_compensated` | this transaction already has a correction (`details.compensated_by_id`) |
+| 409 `cannot_compensate_compensation` | the target is itself a compensation |
+
+No Idempotency-Key: "at most one correction" already makes a retry safe (it gets 409 `already_compensated`).
+
+## Settlement queue
+### GET /settlement/queue
+QUEUED and DELAYED payments, **oldest first**, each with `latest_attempt` (null if never attempted) and
+`open_batch_id` (the CREATED/CALCULATED/RUNNING batch holding it, or null). Filters: `status` (repeatable,
+`QUEUED`/`DELAYED`), `bank_id` (payer or payee), `limit`, `cursor`.
+
+## Clearing and settlement batches
+A batch takes a set of QUEUED/DELAYED payments, calculates clearing figures, freezes a settlement order
+(the schedule), then settles payment by payment. **A payment is in at most one open batch**
+(CREATED, CALCULATED or RUNNING).
+
+| Method | Path | Body / query | Success |
+|---|---|---|---|
+| POST | `/clearing/batches` | `strategy` (`FIFO`, `PRIORITY`; `FEASIBLE_FIRST`, `CP_SAT` → 422), optional `batch_ref`, optional `payment_ids` (1–1000; default: every eligible payment not in an open batch, up to 1000) | 201 batch detail |
+| GET | `/clearing/batches` | `status`, `strategy` (repeatable), `limit`, `cursor` | 200 list |
+| GET | `/clearing/batches/{id}` | | 200 detail: `members`, and once calculated `clearing` and `schedule` |
+| POST | `/clearing/batches/{id}/calculate` | | 200; CREATED → CALCULATED |
+| POST | `/clearing/batches/{id}/cancel` | `reason` (1–500) | 200; CREATED/CALCULATED → CANCELLED |
+| POST | `/settlement/batches/{id}/run` | | 200 results; CALCULATED → RUNNING → COMPLETED/FAILED |
+| POST | `/settlement/batches/{id}/mark-failed` | `reason` (1–500) | 200; a stale RUNNING batch → FAILED |
+| GET | `/settlement/batches/{id}/results` | | 200 results |
+
+Batch fields: `id`, `batch_ref`, `strategy`, `status`, `payment_count`, `total_amount_minor`, `created_at`,
+`calculated_at`, `started_at`, `completed_at`, `failure_reason`, `cancel_reason`.
+
+**Status graph** (enforced by the API and by a database trigger):
+```
+CREATED → CALCULATED | CANCELLED
+CALCULATED → RUNNING | CANCELLED
+RUNNING → COMPLETED | FAILED
+COMPLETED, FAILED, CANCELLED → terminal
+```
+
+**Calculate** stores `clearing` over the members that are still QUEUED/DELAYED (others are listed in
+`excluded_payments`): `gross_total_minor`, `bilateral_net_total_minor`, `multilateral_net_total_minor`,
+`savings_minor`, `savings_percent` (string, truncated, computed without floats), per-bank `banks[]`
+(`gross_out_minor`, `gross_in_minor`, `net_position_minor`, `available_balance_minor`, `shortfall_minor`) and
+per-pair `pairs[]`. Net positions sum to 0. Netting is **calculated and shown only**: settlement is per payment
+(gross). It also freezes `schedule`, the payment order chosen by the strategy (FIFO: `created_at`, then id;
+PRIORITY: priority desc, deadline asc with no deadline last, `created_at`, id).
+
+**Run** is synchronous. It settles the schedule in passes: each pass attempts every payment not yet settled, in
+schedule order, each in its own DB transaction; the run stops after a pass that settles nothing. Every attempt
+records `pass_no`. A second concurrent run gets 409. The run continues if the client disconnects.
+
+**Results**: `batch`, `summary` (`payments`, `passes`, `settled_count`, `settled_amount_minor`, `unsettled_count`,
+`unsettled_amount_minor`, `skipped_count`, `not_attempted_count`), `outcomes[]` per payment, and `attempts[]` in
+execution order.
+
+**Cancel** closes a batch that has not started; its payments keep their status (QUEUED/DELAYED) and may join
+another batch.
+
+**Mark failed** is for a batch left RUNNING by a crashed server. A running batch holds a PostgreSQL session
+advisory lock for the whole run; if the process dies, PostgreSQL releases it. Mark-failed takes the same lock
+and refuses with 409 `batch_run_in_progress` while a live runner holds it, so a slow but healthy run cannot be
+failed. `failure_reason` becomes `MARKED_FAILED: <reason>`. Settled payments stay settled (each attempt
+committed on its own); the rest are released.

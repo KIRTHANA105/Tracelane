@@ -50,3 +50,5 @@ Educational simulation only. No real banks, no real money. Label all data as sim
 - Frontend checks: cd frontend && npm run lint && npm run build
 - Analysis tests: cd analysis-service && pytest
 - Frontend: cd frontend && npm run dev
+- Race detector (once per phase): see README "Tests" (golang:1.27-bookworm container, ~1.5 GB; remove the image and volumes afterwards)
+- API walkthroughs: scripts/endpoints-phase2.sh, scripts/endpoints-phase3a.sh, scripts/endpoints-phase3b.sh BASE_URL TAG

@@ -1,6 +1,6 @@
 # Phase 3 (Financial engine): approved plan
 
-Status: **approved, being built.** Phase 4 not started.
+Status: **done** (summary: [phase3-summary.md](phase3-summary.md)). Phase 4 not started.
 Read with `CLAUDE.md`, `docs/phase2-plan.md`, `docs/database.md`, `docs/api.md`, `docs/assumptions.md`.
 All data is simulated.
 

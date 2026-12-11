@@ -4,15 +4,23 @@ Simulated interbank clearing, settlement and dependency-aware recovery engine.
 
 > **Educational simulation only.** No real banks, no real money. All data is simulated.
 
-Status: **Phase 2 (Payment core)** done on top of Phase 1 (Foundation).
+Status: **Phase 3 (Financial engine)** done, on top of Phase 2 (Payment core) and Phase 1 (Foundation).
 - Phase 1: repository structure, Go API with health checks, PostgreSQL schema
   (12 tables with constraints and ledger invariants), Next.js status page, Docker Compose.
 - Phase 2: REST APIs for banks, accounts and payments; strict validation;
   idempotent payment creation; duplicate detection; payment status transitions
   with history; operator HOLD/RELEASE/CANCEL; search, filters and pagination.
-  No frontend pages yet (Phase 8); no authentication yet.
+- Phase 3: double-entry append-only ledger with a simulated funding source (`SIMFUND`); idempotent
+  liquidity top-up/withdraw; compensating corrections; clearing calculator (gross, bilateral and
+  multilateral net); FIFO and PRIORITY planners; per-payment settlement with a fixed lock order;
+  settlement batches (create, calculate, multi-pass run, results, cancel, mark a stale run failed);
+  settlement queue, ledger and attempts endpoints. Invariants L1–L17 and their tests:
+  [docs/phase3-summary.md](docs/phase3-summary.md).
 
-API reference: [docs/api.md](docs/api.md). Assumptions: [docs/assumptions.md](docs/assumptions.md).
+No frontend pages yet (Phase 8); no authentication yet; no Kafka or Redis yet (Phase 4).
+
+API reference: [docs/api.md](docs/api.md). Database: [docs/database.md](docs/database.md).
+Assumptions: [docs/assumptions.md](docs/assumptions.md).
 
 ## Repository layout
 
@@ -22,7 +30,8 @@ API reference: [docs/api.md](docs/api.md). Assumptions: [docs/assumptions.md](do
 | `frontend/` | Next.js + TypeScript + Tailwind UI |
 | `analysis-service/` | Python FastAPI service (placeholder until Phase 5) |
 | `infrastructure/postgres/` | Postgres init script (creates `clearset_test`) |
-| `docs/` | Spec, build plan, prompts, database design, API, assumptions, phase plans |
+| `docs/` | Spec, build plan, prompts, database design, API, assumptions, phase plans and summaries |
+| `scripts/` | curl walkthroughs of the API against a running stack |
 
 ## Prerequisites
 
@@ -65,6 +74,23 @@ curl -s -X POST $API/payments -H 'Content-Type: application/json' -H 'Idempotenc
 curl -s "$API/payments?bank_id=$A&status=QUEUED"
 ```
 
+### Endpoint walkthrough scripts
+
+`scripts/` holds bash scripts that call every endpoint of a phase with curl and print each request, status and
+(truncated) response. They need `bash` (Git Bash on Windows), `curl` and `python`, and write **simulated** data
+into the running stack's database. Pass the base URL and a short tag that keeps bank codes unique (use a new
+tag each run):
+
+```bash
+scripts/endpoints-phase2.sh  http://localhost:8080 R1   # health, banks, accounts, payments, idempotency, actions
+scripts/endpoints-phase3a.sh http://localhost:8080 R1   # batches: create, calculate, multi-pass run, results
+scripts/endpoints-phase3b.sh http://localhost:8080 R1   # liquidity, compensation, queue, ledger, attempts, cancel, mark-failed
+scripts/endpoints-phase3b.sh http://localhost:3000 R2   # the same through the frontend proxy
+```
+
+`endpoints-phase3b.sh` uses `docker compose exec postgres psql` once, to simulate a server crash in the middle
+of a batch run (set `DOCKER` if `docker` is not on your PATH).
+
 ## Tests
 
 ```bash
@@ -81,6 +107,18 @@ cd backend && go test ./... -v
 ```
 
 Frontend: `cd frontend && npm run lint && npm run build`.
+
+**Race detector** (once per phase). It needs cgo, so it runs in a Linux Go container against the test database
+on the host. The image is about 1.25 GB, plus about 0.23 GB of module and build caches in two named volumes:
+
+```bash
+docker run --rm -v "$PWD/backend:/src" -w /src \
+  -v clearset-race-gomod:/go/pkg/mod -v clearset-race-gocache:/root/.cache/go-build \
+  -e TEST_DATABASE_URL="postgres://clearset:<password>@host.docker.internal:5433/clearset_test?sslmode=disable" \
+  golang:1.27-bookworm go test -race -count=1 ./...
+# free the space afterwards:
+docker rmi golang:1.27-bookworm && docker volume rm clearset-race-gomod clearset-race-gocache
+```
 
 ## Running pieces on the host (optional)
 
@@ -121,3 +159,21 @@ cd frontend && npm install && npm run dev      # BACKEND_URL defaults to http://
 - **Keyset pagination** (`created_at, id`) instead of OFFSET: stable while rows are inserted.
 - **Valid-but-refused payments are stored as REJECTED (201)**, invalid requests are
   not stored at all (400). See [docs/assumptions.md](docs/assumptions.md).
+
+## Key design decisions (Phase 3)
+
+- **Balances change only through the ledger.** A database trigger applies each entry to its account, and
+  any other balance write is rejected. The funding source (`SIMFUND`) is the only account that may go
+  negative, so all balances sum to 0, which is easy to check.
+- **The database checks the shape of every ledger transaction at COMMIT.** A settlement is exactly a payer
+  debit and a payee credit of the payment amount. A liquidity change is one participant account against the
+  funding source. A correction is an exact mirror of its original.
+- **One settlement per DB transaction, one global lock order:** payment → banks → accounts, each sorted by id.
+  The payment row lock stops double settlement and re-checks the status; the sorted account locks make
+  deadlocks impossible. Concurrency tests prove both, and removing either safeguard makes them fail.
+- **A reversed settlement stays SETTLED, with `reversed: true`.** A correction is refused if it would make a
+  participant negative.
+- **Batches freeze their schedule at calculate.** Planners are pure functions, so a run is deterministic.
+  Runs go in passes until nothing more settles. Netting is calculated and shown, not used to move money.
+- **A running batch holds a session advisory lock**, which PostgreSQL drops if the server dies. That makes
+  "mark a stale run failed" safe without guessing from timeouts.

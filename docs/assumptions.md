@@ -11,13 +11,14 @@ simplification; change it here first if the model changes.
   `status_reason` `PAYER_BANK_NOT_ACTIVE: …` or `PAYEE_BANK_NOT_ACTIVE: …` (the payer is checked
   first). The payment is kept so operators can see what was attempted and why it was refused.
   *Decided at Phase 2 approval.*
-- Changing a bank's status does **not** change payments that already exist. Whether a QUEUED payment
-  involving a PAUSED or OFFLINE bank can settle is decided by the settlement engine (Phase 3).
+- Changing a bank's status does **not** change payments that already exist. A QUEUED payment involving
+  a PAUSED or OFFLINE bank does not settle: the settlement attempt leaves it DELAYED with
+  `PAYER_BANK_NOT_ACTIVE` / `PAYEE_BANK_NOT_ACTIVE`, and a later batch retries it.
 - Both banks must have an account in the payment currency, otherwise REJECTED with
   `NO_PAYER_ACCOUNT` / `NO_PAYEE_ACCOUNT`.
 - One settlement account per bank per currency. Only INR is supported for now.
-- Accounts open with a zero balance. Balances change only through ledger entries (Phase 3), never
-  by direct API edits.
+- Accounts open with a zero balance. Balances change only through ledger entries, never by direct
+  API edits.
 - A bank's `bank_code` is permanent once created.
 
 ## Payments
@@ -33,8 +34,10 @@ simplification; change it here first if the model changes.
 - Operator actions (HOLD, RELEASE, CANCEL) always require a reason.
 
 ## Idempotency
-- An idempotency replay returns the payment's *current* state, not a byte-for-byte copy of the first
-  response (only the payment id is stored with the key).
+- **A replay returns the current state, not a copy of the first response.** Only the id of what was
+  created is stored with the key. A replayed POST /payments returns the payment as it is now (it may have
+  settled since). A replayed liquidity request returns the original ledger transaction (immutable) and the
+  account's *current* balance, not the balance right after the original request.
 - Idempotency keys never expire and are global, because there is no authentication yet. When users
   exist, keys will be scoped per caller.
 
@@ -42,6 +45,42 @@ simplification; change it here first if the model changes.
 - Timestamps are set by PostgreSQL (`now()` = start of the database transaction). All changes in
   one transaction share a timestamp; the audit `seq` column gives their exact order.
 - `created_from` / `created_to` filters use the half-open range `[from, to)`.
+
+## Funding source and liquidity (Phase 3)
+- Money enters and leaves the simulation through **`SIMFUND`**, a system bank with one `FUNDING_SOURCE`
+  account per currency. Its balance is minus all money issued, so it is negative by design and every
+  balance in the system sums to 0. It cannot send or receive payments, get new accounts, or be adjusted.
+- **Liquidity top-ups and withdrawals do not require the bank to be ACTIVE.** Liquidity is an
+  operator action on an account (for example, funding a PAUSED bank before reactivating it); it never moves
+  money between participants, so a bank's status does not affect it. Settlements still require both banks
+  to be ACTIVE.
+- `reserved_balance` is not used yet and stays 0.
+
+## Settlement (Phase 3)
+- Settlement is **gross, payment by payment**, each in its own DB transaction. Clearing (bilateral and
+  multilateral netting) is calculated and shown for a batch but not used to move money: no real system's
+  netting rules are modelled.
+- A payment that cannot settle (insufficient liquidity, inactive bank) becomes or stays DELAYED with a
+  reason; no money moves. DELAYED payments can be put in a later batch.
+- A batch run repeats its remaining payments in passes until a pass settles nothing, so a payment that is
+  waiting for incoming money can settle later in the same run.
+- A batch with no runner left (server crash) stays RUNNING until an operator marks it FAILED with a reason.
+  There is no automatic timeout.
+- **A payment is in at most one open batch (L12) is enforced in the application only.** Batch creation
+  takes a transaction-scoped advisory lock and then excludes payments already in an open batch. There is
+  no database constraint, because "open" is a property of the batch, not of the membership row; code that
+  inserts into `batch_payments` directly without the lock could break the rule.
+
+## Corrections (Phase 3)
+- Ledger rows are never changed or deleted. A mistake is corrected by a **compensating transaction**, the
+  exact mirror of the original. Each transaction can be corrected at most once, and a correction cannot be
+  corrected (to correct it again, write a new liquidity adjustment or payment).
+- **A reversed settlement stays SETTLED.** The payment keeps status `SETTLED`; the API shows
+  `reversed: true` (derived from the ledger), and its history gets a `SETTLEMENT_REVERSED` event. There is no
+  REVERSED status, because SETTLED is final in the status graph and the ledger is the record of money.
+  *Decided at Phase 3 approval (decision 3).*
+- A correction is refused (409) if it would make any participant account negative, for example because the
+  payee already spent the money. The operator must add liquidity first. The funding source is exempt.
 
 ## Not modelled (yet)
 - Authentication and roles (later phase); rate limiting.
