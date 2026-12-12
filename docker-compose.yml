@@ -1,5 +1,5 @@
-# ClearSet (SIMULATED) — Phase 1 services.
-# Kafka, Redis and the analysis service are intentionally not here yet.
+# ClearSet (SIMULATED) services.
+# Kafka and Redis are intentionally not here yet (Phase 4).
 name: clearset
 
 services:
@@ -68,6 +68,24 @@ services:
     # current attempt (closing them FAILED with RUN_INTERRUPTED) and drains
     # HTTP: up to 8 s + 10 s. Docker's default 10 s would SIGKILL it first.
     stop_grace_period: 20s
+
+  # Python graph analysis (Phase 5). Stateless: the backend sends a snapshot in
+  # each request. No published port: only the backend calls it, on the
+  # internal network (it has no authentication).
+  analysis:
+    build:
+      context: ./analysis-service
+      target: runtime
+    image: clearset-analysis:dev
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
 
   frontend:
     build: ./frontend

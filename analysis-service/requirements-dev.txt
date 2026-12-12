@@ -1,0 +1,3 @@
+# Test-only dependencies (installed in the Docker "test" stage, never on the host).
+pytest==9.2.0
+httpx2==2.18.1

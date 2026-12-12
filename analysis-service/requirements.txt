@@ -1,0 +1,5 @@
+# Runtime dependencies, exact versions (resolved in python:3.12-slim).
+fastapi==0.167.0
+uvicorn==0.56.0
+networkx==3.7
+pydantic==2.14.4
