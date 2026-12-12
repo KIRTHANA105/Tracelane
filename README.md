@@ -4,7 +4,7 @@ Simulated interbank clearing, settlement and dependency-aware recovery engine.
 
 > **Educational simulation only.** No real banks, no real money. All data is simulated.
 
-Status: **Phase 3 (Financial engine)** done, on top of Phase 2 (Payment core) and Phase 1 (Foundation).
+Status: **Phase 5 (Graph analysis)** done, on top of Phases 1–3. Phase 4 (Kafka, Redis) is planned last.
 - Phase 1: repository structure, Go API with health checks, PostgreSQL schema
   (12 tables with constraints and ledger invariants), Next.js status page, Docker Compose.
 - Phase 2: REST APIs for banks, accounts and payments; strict validation;
@@ -16,6 +16,9 @@ Status: **Phase 3 (Financial engine)** done, on top of Phase 2 (Payment core) an
   settlement batches (create, calculate, multi-pass run, results, cancel, mark a stale run failed);
   settlement queue, ledger and attempts endpoints. Invariants L1–L17 and their tests:
   [docs/phase3-summary.md](docs/phase3-summary.md).
+- Phase 5: Python graph analysis service (NetworkX): payment network, potentially affected payments, bank
+  exposure, cycles. Findings are *potential* exposure, never proof of a dependency:
+  [docs/phase5-summary.md](docs/phase5-summary.md).
 
 No frontend pages yet (Phase 8); no authentication yet; no Kafka or Redis yet (Phase 4).
 
@@ -28,7 +31,7 @@ Assumptions: [docs/assumptions.md](docs/assumptions.md).
 |---|---|
 | `backend/` | Go REST API (`/api/v1`), SQL migrations, tests |
 | `frontend/` | Next.js + TypeScript + Tailwind UI |
-| `analysis-service/` | Python FastAPI service (placeholder until Phase 5) |
+| `analysis-service/` | Python FastAPI service: graph analysis (stateless, called only by the backend) |
 | `infrastructure/postgres/` | Postgres init script (creates `clearset_test`) |
 | `docs/` | Spec, build plan, prompts, database design, API, assumptions, phase plans and summaries |
 | `scripts/` | curl walkthroughs of the API against a running stack |
@@ -54,7 +57,8 @@ docker compose up --build
 | PostgreSQL | `localhost:5433` (5433 avoids a local Postgres on 5432) |
 
 Startup order: `postgres` (healthy) → `migrate` (applies migrations, exits 0) →
-`backend` (healthy) → `frontend`.
+`backend` (healthy) → `frontend`. `analysis` starts on its own; while it is down only `/api/v1/analysis/*`
+answers 503.
 
 - `/api/v1/health` — liveness: 200 if the process is serving. Does not touch the DB.
 - `/api/v1/ready` — readiness: 200 only if the DB answers and the schema is at the
@@ -88,6 +92,7 @@ tag each run):
 scripts/endpoints-phase2.sh  http://localhost:8080 R1   # health, banks, accounts, payments, idempotency, actions
 scripts/endpoints-phase3a.sh http://localhost:8080 R1   # batches: create, calculate, multi-pass run, results
 scripts/endpoints-phase3b.sh http://localhost:8080 R1   # liquidity, compensation, queue, ledger, attempts, cancel, mark-failed
+scripts/endpoints-phase5.sh  http://localhost:8080 R1   # graph analysis; stops the analysis service briefly to show the 503
 scripts/endpoints-phase3b.sh http://localhost:3000 R2   # the same through the frontend proxy
 ```
 
@@ -107,6 +112,17 @@ export TEST_DATABASE_URL="postgres://clearset:<password>@localhost:5433/clearset
 # PowerShell:
 #   $env:TEST_DATABASE_URL = "postgres://clearset:<password>@localhost:5433/clearset_test?sslmode=disable"
 cd backend && go test ./... -v
+```
+
+Analysis service (in Docker, nothing installed on the host):
+`docker build --target test -t clearset-analysis:test analysis-service && docker run --rm clearset-analysis:test`.
+
+One Go test calls the real analysis service. It is **skipped** unless `ANALYSIS_TEST_URL` is set:
+
+```bash
+docker compose build analysis
+docker run -d --rm --name clearset-analysis-test -p 127.0.0.1:8001:8000 clearset-analysis:dev
+export ANALYSIS_TEST_URL=http://localhost:8001      # then go test ./...; afterwards: docker stop clearset-analysis-test
 ```
 
 Frontend: `cd frontend && npm run lint && npm run build`.

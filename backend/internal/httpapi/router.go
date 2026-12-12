@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/clearset/backend/internal/account"
+	"github.com/clearset/backend/internal/analysis"
 	"github.com/clearset/backend/internal/api"
 	"github.com/clearset/backend/internal/bank"
 	"github.com/clearset/backend/internal/batch"
@@ -28,6 +29,9 @@ type Options struct {
 	// Runner runs settlement batches in the background. If nil (and pool is
 	// set), a runner with default settings is created.
 	Runner *batch.Runner
+	// Analysis calls the graph analysis service. If nil, a client for
+	// analysis.DefaultURL is created.
+	Analysis *analysis.Client
 	// RequestTimeout overrides the default request deadline.
 	RequestTimeout time.Duration
 }
@@ -59,6 +63,11 @@ func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpoo
 		batch.Register(mux, pool, logger, runner)
 		ledger.Register(mux, pool, logger)
 		settlement.Register(mux, pool, logger)
+		ac := o.Analysis
+		if ac == nil {
+			ac = analysis.NewClient(analysis.DefaultURL, logger)
+		}
+		analysis.Register(mux, pool, logger, ac)
 	}
 
 	return recoverPanics(logger, logRequests(logger, withDeadline(o.RequestTimeout, jsonMuxErrors(mux))))

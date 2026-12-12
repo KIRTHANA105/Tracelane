@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/clearset/backend/internal/api"
 )
 
 // M2: the failure reason is cut by characters, never inside a UTF-8 sequence.
@@ -49,7 +51,7 @@ func TestTruncateRunes(t *testing.T) {
 // M1: the sanitized text names the pass, the payment and a ref, never the cause.
 func TestErrInternalIsSanitized(t *testing.T) {
 	cause := errors.New(`ERROR: relation "accounts" secret detail (SQLSTATE 42P01)`)
-	e := errInternal{pass: 2, paymentID: "p-1", ref: newRef(), cause: cause}
+	e := errInternal{pass: 2, paymentID: "p-1", ref: api.NewRef(), cause: cause}
 	msg := e.Error()
 	if strings.Contains(msg, "accounts") || strings.Contains(msg, "SQLSTATE") {
 		t.Fatalf("raw cause leaked: %q", msg)

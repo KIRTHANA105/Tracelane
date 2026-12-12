@@ -2,8 +2,6 @@ package batch
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -204,7 +202,7 @@ func (r *Runner) finish(lockConn *pgxpool.Conn, id, actor string, schedule []str
 			s = internal.Error()
 			r.logger.Error("settlement batch failed", "batch_id", id, "ref", internal.ref, "error", internal.cause)
 		default:
-			ref := newRef()
+			ref := api.NewRef()
 			s = fmt.Sprintf("INTERNAL_ERROR: unexpected error (ref %s); see server logs", ref)
 			r.logger.Error("settlement batch failed", "batch_id", id, "ref", ref, "error", runErr)
 		}
@@ -261,15 +259,6 @@ func (e errInternal) Error() string {
 
 func (e errInternal) Unwrap() error { return e.cause }
 
-// newRef returns a short random id that ties a sanitized API message to its log line.
-func newRef() string {
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		return "unavailable"
-	}
-	return hex.EncodeToString(b)
-}
-
 // maxFailureReason caps settlement_batches.failure_reason, in characters.
 const maxFailureReason = 1000
 
@@ -320,7 +309,7 @@ func (r *Runner) runPasses(batchID string, remaining []string) error {
 			}
 			cancel()
 			if err != nil {
-				return errInternal{pass: pass, paymentID: pid, ref: newRef(), cause: err}
+				return errInternal{pass: pass, paymentID: pid, ref: api.NewRef(), cause: err}
 			}
 			switch a.Result {
 			case settlement.ResultSettled:

@@ -82,12 +82,17 @@ def _summary(found: list[Reached], banks: list[dict]) -> dict:
 
 
 def _cycle_findings(g: nx.MultiDiGraph, cycles: list[tuple[str, ...]]) -> list[dict]:
+    if not cycles:
+        return []
+    by_pair: dict[tuple[str, str], list[tuple[str, int]]] = defaultdict(list)
+    for u, v, k, d in g.edges(keys=True, data=True):
+        by_pair[(u, v)].append((k, d["weight"]))
     out = []
     for cyc in cycles:
         steps = []
         for i, u in enumerate(cyc):
             v = cyc[(i + 1) % len(cyc)]
-            pays = sorted((k, d["weight"]) for _, w, k, d in g.out_edges(u, keys=True, data=True) if w == v)
+            pays = sorted(by_pair[(u, v)])
             steps.append({"payer": _bank_ref(g, u), "payee": _bank_ref(g, v),
                           "payment_ids": [k for k, _ in pays], "total_minor": sum(a for _, a in pays)})
         out.append({"bank_ids": list(cyc), "length": len(cyc), "steps": steps, "label": LABEL})

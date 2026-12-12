@@ -4,6 +4,7 @@ A11: the search is bounded and says so (truncated)."""
 from __future__ import annotations
 
 import random
+import time
 
 from graph.build import build_graph, open_graph
 from graph.cycles import canonical, cycle_groups, find_cycles
@@ -67,3 +68,21 @@ def test_cycle_length_is_bounded():
     assert r.cycles == [] and r.truncated
     r = find_cycles(og, max_length=12)
     assert len(r.cycles) == 1 and not r.truncated
+
+
+def test_search_through_one_bank_is_bounded():
+    # X hangs off a complete graph of 14 banks by one 2-bank cycle. The cluster has
+    # billions of cycles and none of them contains X: listing them all and
+    # keeping those with X would not finish. The search must return quickly,
+    # with the one cycle through X, and say that it stopped early.
+    k = [f"K{i:02d}" for i in range(14)]
+    pays = [pay(f"{u}{v}", u, v, 1) for u in k for v in k if u != v] + [pay("in", "X", "K00", 1), pay("out", "K00", "X", 1)]
+    og = open_graph(build_graph(model(snap(k + ["X"], pays))))
+    t = time.monotonic()
+    r = find_cycles(og, through="X")
+    assert time.monotonic() - t < 10
+    assert r.cycles == [("K00", "X")] and r.truncated
+    # Inside the cluster the cycle cap applies, deterministically.
+    r = find_cycles(og, through="K05")
+    assert len(r.cycles) == 1000 and r.truncated and all("K05" in c for c in r.cycles)
+    assert r == find_cycles(og, through="K05")

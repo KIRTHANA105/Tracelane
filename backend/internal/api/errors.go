@@ -5,6 +5,8 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -39,6 +41,15 @@ func serviceBusy() *Error {
 	e := NewError(http.StatusServiceUnavailable, "service_busy", "the service is busy; retry later")
 	e.RetryAfter = 5
 	return e
+}
+
+// NewRef returns a short random id that ties a sanitized API message to its log line.
+func NewRef() string {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return "unavailable"
+	}
+	return hex.EncodeToString(b)
 }
 
 // NewError builds a client-safe error.

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/clearset/backend/internal/analysis"
 	"github.com/clearset/backend/internal/batch"
 	"github.com/clearset/backend/internal/config"
 	"github.com/clearset/backend/internal/db"
@@ -100,7 +101,7 @@ func serve(cfg config.Config, logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(logger, []health.Check{db.PingCheck(pool), db.SchemaCheck(pool, expected)}, pool,
-			httpapi.Options{Runner: runner}),
+			httpapi.Options{Runner: runner, Analysis: analysis.NewClient(cfg.AnalysisURL, logger)}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

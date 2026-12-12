@@ -45,6 +45,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BATCH_MAX_CONCURRENT_RUNS: ${BATCH_MAX_CONCURRENT_RUNS:-2}
       SETTLEMENT_LOCK_TIMEOUT: ${SETTLEMENT_LOCK_TIMEOUT:-5s}
+      # Not in depends_on: only /analysis/* needs it; those answer 503 while it is down.
+      ANALYSIS_URL: http://analysis:8000
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

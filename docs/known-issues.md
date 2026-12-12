@@ -26,6 +26,14 @@ the reason it was deferred. H1, H2, M1, M2 and M7 are fixed; see
 | L7 | The L14 row in `phase3-plan.md` §1 omits CANCELLED; the `idempotency` package has no unit tests of its own. | Documentation and coverage only; the idempotency behaviour is covered by the payment and liquidity integration tests. |
 | L8 | The liquidity and compensation endpoints have no authentication: anyone who can reach :8080 can create (simulated) money. | Accepted until the authentication phase; ports are bound to 127.0.0.1 only. |
 
+## Phase 5 (graph analysis)
+
+| # | Issue | Why deferred |
+|---|---|---|
+| G1 | The size limits are looser than what always fits. 5,000 banks with 20,000 payments takes about 12 s for the network view (timeout 10 s → 503). Very dense or very long networks near the limit can also exceed the 16 MB response cap (→ 502 `analysis_error`). | Both fail explicitly, and realistic sizes are far below (5,000 payments: under 0.5 s). Lower the limits or speed up the cycle search if Phase 6 needs big networks. |
+| G2 | A total beyond int64 makes the service answer `amount_overflow`, which the API reports as a generic 502 `analysis_error`. | Needs more than 9,000 payments of the maximum amount. |
+| G3 | One analysis process with no limit on simultaneous requests: several large analyses slow each other down and may time out (503). | Single-user demo; settlement and payments do not depend on it. |
+
 ## Environment notes
 - On this machine (Windows host + Docker VM) timers can fire 250–450 ms late during scheduler pauses.
   Tests with tight deadlines must leave room for that (see `TestPoolWaitTimesOutWith503`).

@@ -1,4 +1,4 @@
-# ClearSet API (Phases 2–3)
+# ClearSet API (Phases 2, 3 and 5)
 
 Base path `/api/v1`. All data is **simulated**. Requests and responses are JSON.
 There is no authentication yet; every change is recorded with actor `"unauthenticated"`.
@@ -47,8 +47,12 @@ object, be at most 64 KB, and contain no unknown fields.
 | 422 | `funding_source_not_adjustable` | liquidity is adjusted on participant accounts only |
 | 422 | `strategy_not_available` | `FEASIBLE_FIRST` / `CP_SAT` are not implemented yet (Phase 7) |
 | 422 | `no_eligible_payments` / `payment_not_found` (POST /clearing/batches) | nothing to put in a batch / a listed payment does not exist |
+| 422 | `payment_not_analyzable` | affected-payments for a payment that is not QUEUED, HELD, DELAYED or FAILED (`details.status`, `allowed_statuses`) |
+| 422 | `network_too_large` | more than 5,000 banks or 20,000 payments to analyze (`details.max_banks` or `max_payments`) |
 | 500 | `internal_error` | unexpected error; details only in server logs |
 | 503 | `service_busy` | the request hit its 25 s deadline, usually waiting for a database connection; `Retry-After: 5`. Safe to retry: the request's transaction was rolled back |
+| 502 | `analysis_error` | the analysis service refused the request or gave an unusable answer (`details.ref` finds the cause in the server log) |
+| 503 | `analysis_unavailable` | the analysis service is down, slower than 10 s, or answered 5xx; `Retry-After: 5`. Only `/analysis/*` is affected |
 | 503 | `shutting_down` | POST /run while the server is stopping |
 
 Every request has a **25 s deadline** on the server. The Next.js proxy on :3000 waits up to 30 s, longer than
@@ -311,3 +315,44 @@ advisory lock for the whole run; if the process dies, PostgreSQL releases it. Ma
 and refuses with 409 `batch_run_in_progress` while a live runner holds it, so a slow but healthy run cannot be
 failed. `failure_reason` becomes `MARKED_FAILED: <reason>`. Settled payments stay settled (each attempt
 committed on its own); the rest are released.
+
+## Graph analysis
+Banks are nodes; each payment is an edge payer → payee. Read-only: nothing is stored or changed. Each call analyzes
+one consistent snapshot of the database, taken at `snapshot.as_of`.
+
+> **Every finding is potential exposure** (`"label": "POTENTIAL_EXPOSURE"`), and every response carries a
+> `disclaimer`. A path in the graph shows where a delay *could* spread. It ignores timing and liquidity, and does
+> not prove that one payment depends on another.
+
+| Method | Path | Query | Success |
+|---|---|---|---|
+| GET | `/analysis/network` | `status` (repeatable: `SETTLED`, `REJECTED`, `RECEIVED`) adds closed payments | 200 nodes, edges, components, cycles, totals |
+| GET | `/analysis/affected-payments` | `payment_id` (required), `max_depth` (1–50, default unlimited) | 200 payments potentially affected if this one does not arrive |
+| GET | `/analysis/banks/{id}/exposure` | | 200 position, counterparties, downstream, upstream, cycles |
+
+Not paginated (`limit` and `cursor` get 400). **Open** payments are VALIDATED, QUEUED, HELD and DELAYED; only these
+are traversed.
+
+**Network.** Always contains the open and FAILED payments of every bank; `status` only *adds* to them. It is not a
+filter (`status=QUEUED` gets 400), because liquidity flags and cycles would be wrong with open payments left out.
+- `nodes[]`: bank, `available_balance_minor`, open outgoing and incoming count and total, `insufficient_liquidity`
+  (balance < open outgoing);
+- `edges[]`: one per (payer, payee) pair: `payment_count`, `total_minor`, `open_count`, `open_total_minor`,
+  `by_status`, `payment_ids[]`;
+- `components[]` (groups of linked banks), `isolated_bank_count`, `totals`;
+- `cycles`: `groups[]` (banks that can reach each other; always complete) and `items[]` (each cycle with its
+  `steps[]`). At most 1,000 cycles of up to 10 banks; `truncated: true` means there may be more. A cycle is a
+  potential gridlock.
+
+**Affected payments.** If the payment does not arrive, its payee has less money than expected, so the payee's open
+payments may not settle, and so on. Accepts QUEUED, HELD, DELAYED and FAILED payments.
+- `affected_payments[]`: `payment_id`, `payer`, `payee`, `amount_minor`, `priority`, `status`, `deadline_at`,
+  `overdue`, `hop` (1 = sent by the payee itself), `via[]` (a shortest chain of payment ids, ending with this one);
+- `affected_banks[]` with `hop`; `summary` (`payment_count`, `total_minor`, `bank_count`, `max_hop`).
+
+**Bank exposure.**
+- `position`: balance, open outgoing and incoming, `net_position_minor`, `shortfall_minor` = max(0, outgoing −
+  balance − incoming), `shortfall_if_no_incoming_minor` = max(0, outgoing − balance), `insufficient_liquidity`;
+- `counterparties[]`: totals per bank; `cycles`: those through this bank;
+- `downstream`: payments and banks potentially exposed if this bank stops paying;
+- `upstream`: payments and banks whose delay could reach this bank.

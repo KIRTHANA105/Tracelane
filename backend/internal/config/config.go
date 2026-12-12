@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -25,6 +26,9 @@ type Config struct {
 	// lock (SETTLEMENT_LOCK_TIMEOUT, a Go duration from 100ms to 30s,
 	// default 5s). A timeout is recorded as a not-settled attempt.
 	SettlementLockTimeout time.Duration
+	// AnalysisURL is the base URL of the Python graph analysis service
+	// (ANALYSIS_URL, default http://analysis:8000, its Docker Compose name).
+	AnalysisURL string
 }
 
 // Load reads configuration from the process environment.
@@ -41,6 +45,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 
 		MaxConcurrentRuns:     2,
 		SettlementLockTimeout: 5 * time.Second,
+		AnalysisURL:           "http://analysis:8000",
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
@@ -66,6 +71,13 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("invalid SETTLEMENT_LOCK_TIMEOUT %q: must be a duration from 100ms to 30s", v)
 		}
 		cfg.SettlementLockTimeout = d
+	}
+	if v := strings.TrimSpace(getenv("ANALYSIS_URL")); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			return Config{}, fmt.Errorf("invalid ANALYSIS_URL %q: must be an http(s) base URL such as http://analysis:8000", v)
+		}
+		cfg.AnalysisURL = v
 	}
 	return cfg, nil
 }

@@ -67,3 +67,19 @@ func TestSettlementLockTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisURL(t *testing.T) {
+	cfg, err := LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil || cfg.AnalysisURL != "http://analysis:8000" {
+		t.Fatalf("default = %q (err %v)", cfg.AnalysisURL, err)
+	}
+	cfg, err = LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x", "ANALYSIS_URL": "http://localhost:8001"}))
+	if err != nil || cfg.AnalysisURL != "http://localhost:8001" {
+		t.Fatalf("override = %q (err %v)", cfg.AnalysisURL, err)
+	}
+	for _, bad := range []string{"analysis:8000", "ftp://analysis", "http://", "http://a?x=1", "://"} {
+		if _, err := LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x", "ANALYSIS_URL": bad})); err == nil {
+			t.Errorf("ANALYSIS_URL=%q accepted", bad)
+		}
+	}
+}

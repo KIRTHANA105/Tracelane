@@ -91,6 +91,21 @@ simplification; change it here first if the model changes.
 - A correction is refused (409) if it would make any participant account negative, for example because the
   payee already spent the money. The operator must add liquidity first. The funding source is exempt.
 
+## Graph analysis (Phase 5)
+- **Reachability means potential exposure, never a proven dependency.** The traversal ignores timing, deadlines and
+  liquidity. A bank may have enough money to pay anyway. Liquidity figures are shown as indicators and never
+  filter findings.
+- Only **open** payments carry exposure: VALIDATED, QUEUED, HELD, DELAYED. A SETTLED payment has arrived; a
+  REJECTED or FAILED one never will. RECEIVED exists only inside payment creation.
+- Affected-payments starts from a payment that may not arrive: QUEUED, HELD, DELAYED or FAILED.
+- The Go backend reads the data in one `REPEATABLE READ, READ ONLY` transaction and sends it to the analysis
+  service, which stores nothing and cannot reach the database. The funding source (`SIMFUND`) is left out.
+- The analysis service is optional for everything else: it is not part of `/ready`, and while it is down only
+  `/analysis/*` fails (503).
+- Its port is not published, because it has no authentication.
+- Limits: 5,000 banks, 20,000 payments, 1,000 cycles of up to 10 banks.
+- INR only, like the rest of the simulation.
+
 ## Not modelled (yet)
 - Authentication and roles (later phase); rate limiting.
 - Legal or operational availability of netting in any real system (see spec Module C).
