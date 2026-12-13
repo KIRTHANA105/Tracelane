@@ -131,3 +131,58 @@ def check_snapshot(s: Snapshot) -> list[tuple[str, str]]:
         if p.currency != s.currency:
             errs.append((f + ".currency", f"must be the snapshot currency {s.currency}"))
     return errs
+
+
+# ---------- Phase 6: scenario simulation ----------
+
+MAX_DISRUPTIONS = 20
+MAX_VOLUME_COUNT = 1_000
+MAX_HORIZON_SLOTS = 50
+
+SlotCount = Annotated[StrictInt, Field(ge=1, le=MAX_HORIZON_SLOTS)]
+
+
+class PaymentDelay(Frozen):
+    type: Literal["PAYMENT_DELAY"]
+    payment_id: Id
+    delay_slots: SlotCount
+
+
+class LiquidityShock(Frozen):
+    type: Literal["LIQUIDITY_SHOCK"]
+    bank_id: Id
+    amount_minor: Amount
+
+
+class BankOutage(Frozen):
+    type: Literal["BANK_OUTAGE"]
+    bank_id: Id
+    duration_slots: SlotCount
+
+
+class PaymentFailure(Frozen):
+    type: Literal["PAYMENT_FAILURE"]
+    payment_id: Id
+
+
+class IncreasedVolume(Frozen):
+    type: Literal["INCREASED_VOLUME"]
+    count: Annotated[StrictInt, Field(ge=1, le=MAX_VOLUME_COUNT)]
+    min_amount_minor: Amount
+    max_amount_minor: Amount
+    spread_slots: SlotCount
+
+
+Disruption = Annotated[
+    PaymentDelay | LiquidityShock | BankOutage | PaymentFailure | IncreasedVolume,
+    Field(discriminator="type"),
+]
+
+
+class SimulateRequest(Frozen):
+    snapshot: Snapshot
+    strategy: Literal["FIFO", "PRIORITY"]
+    seed: Annotated[StrictInt, Field(ge=0, le=INT64_MAX)]
+    horizon_slots: SlotCount = 10
+    slot_minutes: Annotated[StrictInt, Field(ge=1, le=1440)] = 60
+    disruptions: Annotated[list[Disruption], Field(max_length=MAX_DISRUPTIONS)] = []

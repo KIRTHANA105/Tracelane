@@ -15,8 +15,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.schemas import INT64_MAX, AffectedRequest, ExposureRequest, NetworkRequest, Snapshot, check_snapshot
+from app.schemas import (INT64_MAX, AffectedRequest, ExposureRequest, NetworkRequest, SimulateRequest, Snapshot,
+                         check_snapshot)
 from graph import analyses
+from simulation import report
 
 log = logging.getLogger("clearset.analysis")
 
@@ -132,3 +134,8 @@ def affected(req: AffectedRequest) -> Response:
 @app.post("/v1/bank-exposure")
 def exposure(req: ExposureRequest) -> Response:
     return run(req.snapshot, lambda: analyses.bank_exposure(req.snapshot, req.bank_id))
+
+
+@app.post("/v1/simulate")
+def simulate(req: SimulateRequest) -> Response:
+    return run(req.snapshot, lambda: report.analyze(req))

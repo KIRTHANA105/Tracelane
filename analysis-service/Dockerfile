@@ -11,6 +11,7 @@ COPY requirements.txt .
 RUN pip install --root-user-action=ignore -r requirements.txt
 COPY app ./app
 COPY graph ./graph
+COPY simulation ./simulation
 
 FROM base AS test
 COPY requirements-dev.txt .

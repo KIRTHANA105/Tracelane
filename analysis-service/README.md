@@ -1,7 +1,7 @@
 # ClearSet analysis service (simulated)
 
-Python 3.12, FastAPI and NetworkX. Graph analysis of the **simulated** payment network. Every finding is
-*potential exposure*: a path in the graph shows where a delay could spread and never proves that one payment
+Python 3.12, FastAPI and NetworkX. Graph analysis and scenario simulation of the **simulated** payment network. Every
+graph finding is *potential exposure*: a path in the graph shows where a delay could spread and never proves that one payment
 depends on another.
 
 The service is stateless: each request carries a full snapshot, nothing is stored, and there is no database
@@ -16,6 +16,12 @@ not published.
 | POST | `/v1/network` | `{snapshot}` |
 | POST | `/v1/affected-payments` | `{snapshot, payment_id, max_depth?}` (`max_depth` 1–50) |
 | POST | `/v1/bank-exposure` | `{snapshot, bank_id}` |
+| POST | `/v1/simulate` | `{snapshot, strategy, seed, horizon_slots?, slot_minutes?, disruptions?}` |
+
+`/v1/simulate` runs a baseline and a disrupted timeline and returns both (attempts, outcomes, metrics, balances),
+the `SIMULATION_CONFIRMED` affected payments and, separately, the potential exposure of delayed and failed
+payments. It is deterministic: same request, same bytes. Semantics and limits: `docs/phase6-plan.md` §4.
+No Go endpoint calls it yet (Phase 6 Stop B).
 
 Snapshot v1 (`app/schemas.py`; built by `backend/internal/analysis/snapshot.go`):
 ```json
@@ -39,6 +45,9 @@ Go API's envelope; 422 codes are `validation_failed`, `payment_not_in_snapshot`,
 | `graph/reachability.py` | BFS (hops and paths), DFS, components |
 | `graph/cycles.py` | cycle groups (strongly connected components) and a bounded cycle search |
 | `graph/analyses.py` | the three analyses, the label and the disclaimer |
+| `simulation/engine.py` | the Go executor's settlement rules, planners and multi-pass run, per time slot |
+| `simulation/scenario.py` | disruption checks and seeded payment generation |
+| `simulation/report.py` | baseline vs disrupted, affected payments, response |
 
 - **Open** payments are VALIDATED, QUEUED, HELD and DELAYED. Only these are traversed.
 - **Determinism:** banks and payments are always visited in id order, so the answer does not depend on input order.
