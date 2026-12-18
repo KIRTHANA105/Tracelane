@@ -83,3 +83,25 @@ func TestAnalysisURL(t *testing.T) {
 		}
 	}
 }
+
+func TestScenarioLimits(t *testing.T) {
+	base := map[string]string{"DATABASE_URL": "postgres://x"}
+	cfg, err := LoadFrom(env(base))
+	if err != nil || cfg.MaxSnapshots != 1000 || cfg.MaxConcurrentSimulations != 2 {
+		t.Fatalf("defaults = %d, %d (err %v)", cfg.MaxSnapshots, cfg.MaxConcurrentSimulations, err)
+	}
+	cfg, err = LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x", "SCENARIO_MAX_SNAPSHOTS": "5", "SCENARIO_MAX_CONCURRENT_SIMULATIONS": "4"}))
+	if err != nil || cfg.MaxSnapshots != 5 || cfg.MaxConcurrentSimulations != 4 {
+		t.Fatalf("override = %d, %d (err %v)", cfg.MaxSnapshots, cfg.MaxConcurrentSimulations, err)
+	}
+	for k, bad := range map[string][]string{
+		"SCENARIO_MAX_SNAPSHOTS":              {"0", "-1", "100001", "many", "1.5"},
+		"SCENARIO_MAX_CONCURRENT_SIMULATIONS": {"0", "9", "x"},
+	} {
+		for _, v := range bad {
+			if _, err := LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x", k: v})); err == nil {
+				t.Errorf("%s=%q was accepted", k, v)
+			}
+		}
+	}
+}

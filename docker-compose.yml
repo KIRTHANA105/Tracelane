@@ -45,6 +45,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BATCH_MAX_CONCURRENT_RUNS: ${BATCH_MAX_CONCURRENT_RUNS:-2}
       SETTLEMENT_LOCK_TIMEOUT: ${SETTLEMENT_LOCK_TIMEOUT:-5s}
+      SCENARIO_MAX_SNAPSHOTS: ${SCENARIO_MAX_SNAPSHOTS:-1000}
+      SCENARIO_MAX_CONCURRENT_SIMULATIONS: ${SCENARIO_MAX_CONCURRENT_SIMULATIONS:-2}
       # Not in depends_on: only /analysis/* needs it; those answer 503 while it is down.
       ANALYSIS_URL: http://analysis:8000
     ports:

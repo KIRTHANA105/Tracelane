@@ -17,11 +17,14 @@ not published.
 | POST | `/v1/affected-payments` | `{snapshot, payment_id, max_depth?}` (`max_depth` 1–50) |
 | POST | `/v1/bank-exposure` | `{snapshot, bank_id}` |
 | POST | `/v1/simulate` | `{snapshot, strategy, seed, horizon_slots?, slot_minutes?, disruptions?}` |
+| POST | `/v1/validate` | `{snapshot, seed, horizon_slots?, slot_minutes?, disruptions?}`: checks the disruptions like `/v1/simulate` and runs nothing |
 
 `/v1/simulate` runs a baseline and a disrupted timeline and returns both (attempts, outcomes, metrics, balances),
 the `SIMULATION_CONFIRMED` affected payments and, separately, the potential exposure of delayed and failed
 payments. It is deterministic: same request, same bytes. Semantics and limits: `docs/phase6-plan.md` §4.
-No Go endpoint calls it yet (Phase 6 Stop B).
+The Go scenario endpoints call it (`docs/api.md`). At most 25,000 attempts per request (422
+`simulation_too_large`): the worst case answers about 12 MB, inside the Go client's 16 MiB cap
+(`tests/test_simulation_limits.py` measures it).
 
 Snapshot v1 (`app/schemas.py`; built by `backend/internal/analysis/snapshot.go`):
 ```json

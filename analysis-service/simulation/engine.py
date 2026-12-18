@@ -20,7 +20,14 @@ WAITING = frozenset({QUEUED, DELAYED})  # what a batch can contain
 # One analysis simulates two runs; together they may not make more attempts than
 # this. Multi-pass runs over long queues grow quadratically, so the bound is on
 # the work done, not only on the input size.
-MAX_ATTEMPTS = 50_000
+#
+# 25,000, not 50,000: the response lists every attempt, and the Go client accepts
+# at most 16 MiB. Measured worst case (5,000 payments, 1,000 banks, 19-20
+# exposure triggers, longest strings): about 192-207 bytes per attempt plus about
+# 7.5 MB that does not depend on the attempts. At 44,900 attempts the response was
+# 14.9 MiB; at 50,000 it would be about 16.6 MiB, over the cap. test_worst_case_response_fits
+# keeps the limit honest.
+MAX_ATTEMPTS = 25_000
 
 HOLD_REASON = "SIMULATED_DELAY: payment delayed"
 RELEASE_REASON = "SIMULATED_DELAY: delay over"

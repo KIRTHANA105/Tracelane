@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from app.schemas import SimulateRequest
+from app.schemas import SimulateRequest, ValidateRequest
 from graph import analyses
 from simulation import engine, scenario
 from simulation.engine import FAILED, REJECTED, SETTLED, WAITING, Events, Payment, Run
@@ -152,3 +152,16 @@ def analyze(req: SimulateRequest) -> dict:
         "affected": affected,
         "potential_exposure": _exposure(req, ev, affected),
     }
+
+
+def validate(req: ValidateRequest) -> dict:
+    """Check every disruption against the snapshot (the same rules as analyze) without simulating.
+
+    Raises SimulationError with the reason, exactly as analyze would. The Go API calls this when a
+    disruption is added, so a scenario that can never be analyzed is refused early.
+    """
+    digest = scenario.snapshot_hash(req.snapshot)
+    originals, balances, banks = scenario.inputs(req.snapshot)
+    scenario.events(req, originals, balances, banks, digest)
+    return {"valid": True, "engine_version": ENGINE_VERSION, "disclaimer": DISCLAIMER,
+            "disruptions": scenario.canonical(req.disruptions)}

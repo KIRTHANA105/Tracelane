@@ -69,10 +69,10 @@ func TestMigrationsAndInvariants(t *testing.T) {
 		t.Fatalf("final migrate up: %v", err)
 	}
 
-	t.Run("all 12 tables exist", func(t *testing.T) {
+	t.Run("all 13 tables exist", func(t *testing.T) {
 		want := []string{"banks", "accounts", "payments", "idempotency_keys", "ledger_transactions",
 			"ledger_entries", "settlement_batches", "settlement_attempts", "reconciliation_records",
-			"scenarios", "scenario_results", "audit_events"}
+			"scenarios", "scenario_results", "audit_events", "snapshots"}
 		for _, tbl := range want {
 			var exists bool
 			if err := pool.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, tbl).Scan(&exists); err != nil {
@@ -85,10 +85,10 @@ func TestMigrationsAndInvariants(t *testing.T) {
 	})
 
 	t.Run("schema check reports expected version", func(t *testing.T) {
-		if err := db.SchemaCheck(pool, 11).Run(ctx); err != nil {
+		if err := db.SchemaCheck(pool, 12).Run(ctx); err != nil {
 			t.Fatalf("SchemaCheck: %v", err)
 		}
-		if err := db.SchemaCheck(pool, 12).Run(ctx); err == nil {
+		if err := db.SchemaCheck(pool, 13).Run(ctx); err == nil {
 			t.Fatal("SchemaCheck with wrong expected version should fail")
 		}
 	})
@@ -310,7 +310,7 @@ func TestMigrationsAndInvariants(t *testing.T) {
 			{"settlement_batches_completion_consistent", `INSERT INTO settlement_batches (batch_ref, strategy, status, calculated_at, clearing_result, schedule, started_at)
 				VALUES ('b-done', 'FIFO', 'COMPLETED', now(), '{}', '[]', now())`},
 			{"reconciliation_records_discrepancy_consistent", `INSERT INTO reconciliation_records (source_system, matched_status) VALUES ('SIM-EXT', 'MISMATCHED')`},
-			{"scenarios_disruption_config_obj", `INSERT INTO scenarios (name, base_snapshot_id, disruption_config) VALUES ('s', gen_random_uuid(), '[]')`},
+			{"scenarios_disruption_config_obj", `INSERT INTO scenarios (name, base_snapshot_id, seed, disruption_config) VALUES ('s', gen_random_uuid(), 1, '[]')`},
 		}
 		for _, c := range cases {
 			t.Run(c.constraint, func(t *testing.T) {

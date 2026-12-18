@@ -51,4 +51,4 @@ Educational simulation only. No real banks, no real money. Label all data as sim
 - Analysis tests (in Docker, nothing installed on the host): docker build --target test -t clearset-analysis:test analysis-service && docker run --rm clearset-analysis:test
 - Frontend: cd frontend && npm run dev
 - Race detector (once per phase): see README "Tests" (golang:1.27-bookworm container, ~1.5 GB; remove the image and volumes afterwards)
-- API walkthroughs: scripts/endpoints-phase2.sh, scripts/endpoints-phase3a.sh, scripts/endpoints-phase3b.sh, scripts/endpoints-phase5.sh BASE_URL TAG
+- API walkthroughs: scripts/endpoints-phase2.sh, scripts/endpoints-phase3a.sh, scripts/endpoints-phase3b.sh, scripts/endpoints-phase5.sh, scripts/endpoints-phase6.sh BASE_URL TAG

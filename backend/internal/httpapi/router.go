@@ -15,6 +15,7 @@ import (
 	"github.com/clearset/backend/internal/health"
 	"github.com/clearset/backend/internal/ledger"
 	"github.com/clearset/backend/internal/payment"
+	"github.com/clearset/backend/internal/scenario"
 	"github.com/clearset/backend/internal/settlement"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -32,6 +33,9 @@ type Options struct {
 	// Analysis calls the graph analysis service. If nil, a client for
 	// analysis.DefaultURL is created.
 	Analysis *analysis.Client
+	// Scenario sets the Phase 6 caps (snapshot size and count, simulations at
+	// once). Zero fields take scenario.DefaultLimits.
+	Scenario scenario.Limits
 	// RequestTimeout overrides the default request deadline.
 	RequestTimeout time.Duration
 }
@@ -68,6 +72,7 @@ func NewRouter(logger *slog.Logger, readinessChecks []health.Check, pool *pgxpoo
 			ac = analysis.NewClient(analysis.DefaultURL, logger)
 		}
 		analysis.Register(mux, pool, logger, ac)
+		scenario.Register(mux, pool, logger, ac, o.Scenario)
 	}
 
 	return recoverPanics(logger, logRequests(logger, withDeadline(o.RequestTimeout, jsonMuxErrors(mux))))

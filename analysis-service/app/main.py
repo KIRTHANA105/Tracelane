@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.schemas import (INT64_MAX, AffectedRequest, ExposureRequest, NetworkRequest, SimulateRequest, Snapshot,
-                         check_snapshot)
+                         ValidateRequest, check_snapshot)
 from graph import analyses
 from simulation import report
 
@@ -139,3 +139,8 @@ def exposure(req: ExposureRequest) -> Response:
 @app.post("/v1/simulate")
 def simulate(req: SimulateRequest) -> Response:
     return run(req.snapshot, lambda: report.analyze(req))
+
+
+@app.post("/v1/validate")
+def validate(req: ValidateRequest) -> Response:
+    return run(req.snapshot, lambda: report.validate(req))

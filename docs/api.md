@@ -356,3 +356,52 @@ payments may not settle, and so on. Accepts QUEUED, HELD, DELAYED and FAILED pay
 - `counterparties[]`: totals per bank; `cycles`: those through this bank;
 - `downstream`: payments and banks potentially exposed if this bank stops paying;
 - `upstream`: payments and banks whose delay could reach this bank.
+
+## Scenarios (what-if simulation)
+Simulated data only. A scenario stores a **snapshot** of the real network (banks, balances, and the VALIDATED, QUEUED,
+HELD and DELAYED payments), a seed and up to 20 disruptions. The Python service simulates it on that snapshot; the
+real data is never changed. Every response carries a `disclaimer`: a simulation is not a prediction.
+
+| Method | Path | Body or query | Success |
+|---|---|---|---|
+| POST | `/scenarios` | `{name, seed, horizon_slots?, slot_minutes?, base_snapshot_id?}` (`seed` is required; horizon 1–50, default 10; slot 1–1440 minutes, default 60) | 201 scenario with its snapshot (`id`, `sha256`, counts) |
+| GET | `/scenarios` | `limit`, `cursor` | 200 page of scenarios |
+| GET | `/scenarios/{id}` | `strategy` (`FIFO` or `PRIORITY`) adds `result`: the stored simulation, byte for byte | 200 scenario, `disruptions`, `results[]`, `config_locked` |
+| POST | `/scenarios/{id}/disruptions` | one disruption (below) | 201 scenario |
+| POST | `/scenarios/{id}/analyze` | `{strategy}`: `FIFO` or `PRIORITY` | 201 first result of this strategy, 200 replay |
+
+Without `base_snapshot_id`, creating a scenario takes a new snapshot (one `REPEATABLE READ` transaction) and stores
+its exact bytes with their SHA-256. With it, the scenario reuses a stored snapshot (404 `snapshot_not_found`).
+
+**Disruptions** (`type` and its fields; unknown or misplaced fields are 400): `PAYMENT_DELAY` (`payment_id`,
+`delay_slots`), `PAYMENT_FAILURE` (`payment_id`), `LIQUIDITY_SHOCK` (`bank_id`, `amount_minor`), `BANK_OUTAGE`
+(`bank_id`, `duration_slots`), `INCREASED_VOLUME` (`count`, `min_amount_minor`, `max_amount_minor`, `spread_slots`).
+Each is checked against the snapshot when added (the service's `/v1/validate`): a payment or bank that is not in it,
+a payment that is not QUEUED or DELAYED, a shock above the balance, a duplicate or conflicting disruption, a delay
+beyond the horizon all give 422 with the service's code. More than 20: 422 `too_many_disruptions`.
+
+**Analyze.** The service simulates a baseline and a disrupted timeline (deterministic for the same snapshot, seed and
+config). The first result of a strategy is saved (201, `saved: true`). Analyzing again recomputes and compares the
+SHA-256: identical is 200 `saved: false`, `replay.matches: true` (only an audit event, `SCENARIO_REPLAYED`, is
+written). A different hash (a changed engine) is 200 with `replay.matches: false`, **both results are kept**, and a
+`SCENARIO_REPLAY_MISMATCH` event is written. The response is the head (`result_id`, `result_hash`, `engine_version`,
+`saved`, `replay`) plus `simulation`: the service's bytes, spliced in, never re-encoded.
+
+**Locked configuration (S11).** Once a scenario has a result, its disruptions cannot change: 409 `scenario_locked`.
+If a disruption and an analysis race, the loser gets 409 `scenario_locked` or `scenario_config_changed`, and a saved
+result always belongs to the config it was computed from (the database enforces this too). To try another idea, create
+a new scenario on the same snapshot with `base_snapshot_id`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | bad or missing field (`seed` is required) |
+| 404 | `scenario_not_found`, `snapshot_not_found`, `result_not_found` | |
+| 409 | `snapshot_limit_reached` | the stored snapshots reached `SCENARIO_MAX_SNAPSHOTS` (default 1,000). **Nothing is deleted:** there is no delete or purge endpoint. The message says to reuse a snapshot or raise the limit; `details {limit, stored}` |
+| 409 | `scenario_locked`, `scenario_config_changed` | see above |
+| 422 | `network_too_large`, `snapshot_too_large` | more than 1,000 banks, 5,000 payments or 4 MB |
+| 422 | `strategy_not_available` | `FEASIBLE_FIRST` and `CP_SAT` come in Phase 7 |
+| 422 | `simulation_too_large` | more than 25,000 settlement attempts in the two runs |
+| 429 | `simulation_capacity_reached` | `SCENARIO_MAX_CONCURRENT_SIMULATIONS` (default 2) already running; `Retry-After: 5` |
+| 502 / 503 | `analysis_error` / `analysis_unavailable` | the service answered badly or is down (10 s timeout) |
+
+Audit events: `SCENARIO_CREATED`, `SCENARIO_DISRUPTION_ADDED`, `SCENARIO_REPLAYED`, `SCENARIO_REPLAY_MISMATCH`.

@@ -1,7 +1,8 @@
 # Phase 6 (Scenario simulation): plan
 
-All data is simulated. Approved on 2026-12-13 with the five defaults in §8. Stop A (the Python simulator) is
-built; Stop B (Go) is not.
+All data is simulated. Approved on 2026-12-13 with the five defaults in §8. Stops A (Python simulator) and B (Go API, migration
+000012) are built; the changes decided at Stop B are marked **(changed at Stop B)**. See
+[phase6-summary.md](phase6-summary.md).
 
 ## 1. Invariants and tests
 
@@ -19,7 +20,7 @@ built; Stop B (Go) is not.
 | S10 | "Affected" comes only from comparing the two runs | independent recomputation from the attempt log; hand-worked examples | A |
 | S11 | Saved results belong to the saved config | disruption after the first analysis gives 409, also when the two race; DB-enforced | B |
 | S12 | Limits fail explicitly, never with a partial result | one over each limit gives 422 and saves nothing | A (service), B (API) |
-| S13 | The snapshot cap and its purge are safe | at the cap, 409 and nothing written; purge never removes a referenced snapshot; every removal is audited in the same transaction | B |
+| S13 | The snapshot cap is safe **(changed at Stop B)** | at the cap, 409 `snapshot_limit_reached` and nothing written; concurrent creations cannot pass the cap; there is no delete or purge endpoint, and the database refuses DELETE | B |
 
 ## 2. Snapshot storage (migration 000012)
 
@@ -29,15 +30,18 @@ built; Stop B (Go) is not.
 - `scenario_results`: append-only; engine version and result hash added.
 - Contents: snapshot v1 with all participant banks and balances, and the VALIDATED, QUEUED, HELD and DELAYED
   payments.
-- Caps: 1,000 banks, 5,000 payments, 4 MB per snapshot; 200 stored snapshots (`SCENARIO_MAX_SNAPSHOTS`).
-  Over a cap is an error; nothing is truncated.
+- Caps: 1,000 banks, 5,000 payments, 4 MB per snapshot; **1,000** stored snapshots (`SCENARIO_MAX_SNAPSHOTS`,
+  **changed at Stop B**, was 200). Over a cap is an error; nothing is truncated. The 4 MB cap cannot be reached
+  with 1,000 banks and 5,000 payments (about 2.1–2.7 MB at most); it stays as a guard.
 - A scenario can reuse a snapshot (`base_snapshot_id` in the request).
 
 ## 3. At the snapshot cap
 
-`POST /scenarios` without `base_snapshot_id` returns 409 `snapshot_limit_reached` with
-`details {limit, stored, purgeable}` and writes nothing. Reusing a stored snapshot, analyzing and replaying
-still work. The count is checked under an advisory lock, so concurrent requests cannot pass the cap.
+**(changed at Stop B)** There is **no delete or purge endpoint**: snapshots, scenarios and results are append-only,
+and the database refuses DELETE. `POST /scenarios` without `base_snapshot_id` returns 409 `snapshot_limit_reached`
+with `details {limit, stored}` and a message that says what to do (reuse a snapshot with `base_snapshot_id`, or raise
+`SCENARIO_MAX_SNAPSHOTS`) and writes nothing. Reusing a stored snapshot, analyzing and replaying still work. The
+count is checked under an advisory lock, so concurrent requests cannot pass the cap.
 
 Resolving it (**proposed; to be confirmed before Stop B**, because it adds two endpoints):
 
@@ -75,7 +79,12 @@ Implemented in `analysis-service/simulation/` as a pure function (`POST /v1/simu
   pass) or `NOW_SETTLES`, each `TARGETED` (named by a delay or failure, touches the outage bank, or paid by
   the shocked bank) or `KNOCK_ON`. Phase 5 `POTENTIAL_EXPOSURE` of delayed and failed payments is reported
   separately with the overlap; it never feeds into "affected".
-- At most 50,000 attempts across both runs (422 `simulation_too_large`).
+- At most **25,000** attempts across both runs (422 `simulation_too_large`) **(changed at Stop B, was 50,000)**:
+  measured, a response costs about 192–207 bytes per attempt plus about 7.5 MB that does not depend on attempts;
+  the worst case at 25,000 attempts is 12.2 MB (73% of the Go client's 16 MiB cap), while 50,000 projects to
+  17.4 MB (103%). The limit was lowered, the cap was not raised.
+- `POST /v1/validate` (added at Stop B) checks disruptions against a snapshot without simulating, so the API
+  refuses a disruption that could never be analyzed when it is added.
 
 ## 5. Conformance test (S6): how each disruption is applied to the real system
 
@@ -111,14 +120,15 @@ Compared: every attempt (order, pass, result, reason), final statuses and reason
 
 `POST /scenarios`, `GET /scenarios`, `GET /scenarios/{id}` (`?strategy=` adds the schedule),
 `POST /scenarios/{id}/disruptions` (409 after the first analysis), `POST /scenarios/{id}/analyze`
-(`{strategy}`: FIFO or PRIORITY). The first analysis saves the result (201); a later one recomputes and
+(`{strategy}`: FIFO or PRIORITY). At most 2 simulations run at once (`SCENARIO_MAX_CONCURRENT_SIMULATIONS`); another
+is refused with 429 `simulation_capacity_reached` and `Retry-After: 5` **(added at Stop B)**. The first analysis saves the result (201); a later one recomputes and
 compares hashes (200, `replay.matches`), adding only an audit event when identical and a row when not.
 `/optimize` and `/comparison` are Phase 7.
 
 ## 7. Build order
 
 - **Stop A (done):** simulator, five disruptions, affected payments, S4 and S7–S10, break-it checks.
-- **Stop B:** migration, endpoints, S1–S3, S5, S6, S11–S13, walkthrough script, race detector, docs, and a
+- **Stop B (done):** migration, endpoints, S1–S3, S5, S6, S11–S13, walkthrough script, race detector, docs, and a
   break-it check that S6 catches a changed executor rule. To settle there: a simulate response can reach about
   11 MB or more (measured 10.7 MB at 43,600 attempts) against the Go client's 16 MB cap and 10 s timeout.
 
@@ -126,6 +136,7 @@ compares hashes (200, `replay.matches`), adding only an audit event when identic
 
 1. Config is locked after the first analysis.
 2. An identical replay adds an audit event, not a second result row.
-3. Caps: 1,000 banks, 5,000 payments, 4 MB per snapshot, 200 snapshots, 50,000 attempts.
+3. Caps: 1,000 banks, 5,000 payments, 4 MB per snapshot, ~~200~~ 1,000 snapshots, ~~50,000~~ 25,000 attempts (see
+   §2 and §4).
 4. A shock larger than the bank's balance is refused.
 5. Horizon 10 slots of 60 minutes.

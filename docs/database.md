@@ -128,3 +128,17 @@ from the funding source, so every balance equals Σcredits − Σdebits afterwar
 - Batch run: a session lock on `hashtextextended('settlement_batch_run:' || batch_id, 0)`, held on a dedicated
   pooled connection for the whole run. PostgreSQL releases it if the process dies, which is how
   `mark-failed` tells a crashed run from a slow one.
+
+## Phase 6 notes (migration 000012)
+
+- `snapshots`: `content` is the exact JSON as BYTEA (JSONB would reorder keys) and `content_sha256`, which a CHECK
+  constraint compares with `sha256(content)`. A BEFORE INSERT trigger checks the shape (version 1, counts that match).
+  Size 2 bytes to 4 MiB. Append-only: UPDATE, DELETE and TRUNCATE are refused by trigger.
+- `scenarios`: `seed`, `horizon_slots` (1–50), `slot_minutes` (1–1440) added; `base_snapshot_id` is a foreign key
+  `ON DELETE RESTRICT`; `disruption_config` is `{"disruptions": [...]}` with at most 20 entries. DELETE and TRUNCATE are
+  refused. The only change allowed after creation is `disruption_config`, and only while the scenario has no result
+  (`scenario_config_locked`, SQLSTATE 55000). The migration refuses to run if `scenarios` or `scenario_results` hold rows.
+- `scenario_results`: engine version, the exact result bytes (at most 32 MiB), `result_hash` (checked against the bytes) and
+  `config_sha256` (SHA-256 of the canonical config, from `scenario_config_sha256(jsonb)`). A BEFORE INSERT trigger locks
+  the scenario `FOR SHARE` and refuses a result whose `config_sha256` is not the scenario's current one (S11).
+  Append-only. Advisory lock per (scenario, strategy) while a result is saved; another one counts snapshots under the cap.

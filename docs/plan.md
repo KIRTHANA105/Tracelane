@@ -41,7 +41,7 @@ Build incrementally in this order. Do not jump ahead until the current phase is 
 - Implement potential downstream exposure analysis
 - Visualize the network
 
-## PHASE 6: Scenario simulation
+## PHASE 6: Scenario simulation (done: see phase6-summary.md)
 - Create snapshots
 - Implement disruption types
 - Run baseline and disrupted simulations

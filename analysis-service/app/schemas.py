@@ -186,3 +186,13 @@ class SimulateRequest(Frozen):
     horizon_slots: SlotCount = 10
     slot_minutes: Annotated[StrictInt, Field(ge=1, le=1440)] = 60
     disruptions: Annotated[list[Disruption], Field(max_length=MAX_DISRUPTIONS)] = []
+
+
+class ValidateRequest(Frozen):
+    """A scenario without a strategy: checked against the snapshot, never simulated."""
+
+    snapshot: Snapshot
+    seed: Annotated[StrictInt, Field(ge=0, le=INT64_MAX)]
+    horizon_slots: SlotCount = 10
+    slot_minutes: Annotated[StrictInt, Field(ge=1, le=1440)] = 60
+    disruptions: Annotated[list[Disruption], Field(max_length=MAX_DISRUPTIONS)] = []

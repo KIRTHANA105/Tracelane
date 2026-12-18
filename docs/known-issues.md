@@ -34,6 +34,19 @@ the reason it was deferred. H1, H2, M1, M2 and M7 are fixed; see
 | G2 | A total beyond int64 makes the service answer `amount_overflow`, which the API reports as a generic 502 `analysis_error`. | Needs more than 9,000 payments of the maximum amount. |
 | G3 | One analysis process with no limit on simultaneous requests: several large analyses slow each other down and may time out (503). | Single-user demo; settlement and payments do not depend on it. |
 
+## Phase 6 (scenario simulation)
+
+| # | Issue | Why deferred |
+|---|---|---|
+| S-1 | **Snapshots, scenarios and results are never deleted.** There is no delete or purge endpoint and the database refuses DELETE and TRUNCATE. At 1,000 stored snapshots (`SCENARIO_MAX_SNAPSHOTS`), creating a scenario without `base_snapshot_id` gives 409 `snapshot_limit_reached` with a message that says to reuse a snapshot or raise the limit. Reusing a snapshot, analyzing and replaying keep working. Each walkthrough run adds one snapshot. | A decision, not an oversight: append-only keeps S3 and S5 simple and safe. Raising the limit needs a restart; freeing space means recreating the database (or a future admin tool with its own audit design). |
+| S-2 | The 4 MB snapshot cap cannot be reached under the 1,000-bank and 5,000-payment caps (a full snapshot is about 2.1–2.7 MB). The test for it lowers the limit. | It stays as a guard in case the other caps are raised. |
+| S-3 | **S6 checks batches of at most 1,000 payments.** A real batch holds at most 1,000 payments; a simulated slot takes every waiting payment (up to the snapshot's 5,000). Simulated slots over 1,000 payments are **not checked against the real executor**, and no single real batch corresponds to them. | The real executor has no larger batch to compare with. See the S6 doc comment for everything else the test cannot cover (lock timeouts, concurrent writers, interrupted runs, real timing, the generation of extra payments, reasons of payments never attempted). |
+| S-4 | In S6, a payment failure is applied with `payment.Transition` (QUEUED or DELAYED to FAILED), the same function the real code uses, called from the test. No API or operator action reaches FAILED, so this is not an end-to-end path, and the reason text on the failed payment is not compared (only the status). | The real system has no way to fail a payment from outside; the function is the real code path for the state change. |
+| S-5 | At most 25,000 settlement attempts per simulation (422 `simulation_too_large`). The worst case measured is 24,947 attempts, 12.2 MB, 2.4 s in the service (73% of the 16 MiB client cap). Larger networks with long waits are refused, not truncated. | Lowered from 50,000 because 50,000 projects to 17.4 MB (103% of the cap); the cap was not raised. The 10 s timeout was not measured through the whole stack under load. |
+| S-6 | Concurrent simulations are capped (default 2): a third gets 429 `simulation_capacity_reached` with `Retry-After: 5`. The cap is per backend process. | One backend process today; the limit would move to the database or Redis if the backend is scaled out (Phase 4). |
+| S-7 | A saved result is tied to the engine version that computed it. If the simulator changes, an identical request replays to a different hash: `replay.matches: false`, both results are kept, and an audit event is written. Nothing re-runs old results. | Intended (S5): the old result stays reproducible from its stored bytes. |
+| S-8 | `FEASIBLE_FIRST` and `CP_SAT` strategies are refused (422 `strategy_not_available`); the optimizer is Phase 7. No frontend page exists yet (Phase 8). | Scheduled. |
+
 ## Environment notes
 - On this machine (Windows host + Docker VM) timers can fire 250–450 ms late during scheduler pauses.
   Tests with tight deadlines must leave room for that (see `TestPoolWaitTimesOutWith503`).

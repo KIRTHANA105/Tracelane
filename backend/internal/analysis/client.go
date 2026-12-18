@@ -75,6 +75,34 @@ func (c *Client) unusable(path string, cause error) error {
 // Failures are client-safe *api.Error values: 503 analysis_unavailable or 502
 // analysis_error.
 func (c *Client) Post(ctx context.Context, path string, body any) (json.RawMessage, error) {
+	return c.post(ctx, path, body, false)
+}
+
+// PostScenario is Post for the scenario endpoints (/v1/simulate, /v1/validate). The difference: a 422 that
+// names a reason the scenario cannot be simulated (shock_exceeds_balance, simulation_too_large, ...) is a
+// valid answer, and is returned as the same 422 for the API's client. A 422 validation_failed still means
+// that this side built a request the service refuses, and stays a 502.
+func (c *Client) PostScenario(ctx context.Context, path string, body any) (json.RawMessage, error) {
+	return c.post(ctx, path, body, true)
+}
+
+// refusal reads the service's error envelope of a scenario it cannot simulate.
+func refusal(out []byte) *api.Error {
+	var env struct {
+		Error struct {
+			Code    string         `json:"code"`
+			Message string         `json:"message"`
+			Details map[string]any `json:"details"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(out, &env) != nil || env.Error.Code == "" || env.Error.Message == "" ||
+		env.Error.Code == "validation_failed" || env.Error.Code == "internal_error" {
+		return nil
+	}
+	return api.NewError(http.StatusUnprocessableEntity, env.Error.Code, env.Error.Message).WithDetails(env.Error.Details)
+}
+
+func (c *Client) post(ctx context.Context, path string, body any, scenario bool) (json.RawMessage, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -96,6 +124,11 @@ func (c *Client) Post(ctx context.Context, path string, body any) (json.RawMessa
 		return nil, c.unavailable(path, fmt.Errorf("read response: %w", err))
 	}
 	if res.StatusCode != http.StatusOK {
+		if res.StatusCode == http.StatusUnprocessableEntity && scenario {
+			if e := refusal(out); e != nil {
+				return nil, e
+			}
+		}
 		cause := fmt.Errorf("status %d: %s", res.StatusCode, strings.ToValidUTF8(string(out[:min(len(out), maxLoggedErrorBytes)]), "?"))
 		if res.StatusCode >= 500 {
 			return nil, c.unavailable(path, cause)

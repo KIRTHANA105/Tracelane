@@ -22,6 +22,7 @@ import (
 	"github.com/clearset/backend/internal/db"
 	"github.com/clearset/backend/internal/health"
 	"github.com/clearset/backend/internal/httpapi"
+	"github.com/clearset/backend/internal/scenario"
 )
 
 func main() {
@@ -101,7 +102,8 @@ func serve(cfg config.Config, logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(logger, []health.Check{db.PingCheck(pool), db.SchemaCheck(pool, expected)}, pool,
-			httpapi.Options{Runner: runner, Analysis: analysis.NewClient(cfg.AnalysisURL, logger)}),
+			httpapi.Options{Runner: runner, Analysis: analysis.NewClient(cfg.AnalysisURL, logger),
+				Scenario: scenario.Limits{MaxSnapshots: cfg.MaxSnapshots, MaxConcurrent: cfg.MaxConcurrentSimulations}}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

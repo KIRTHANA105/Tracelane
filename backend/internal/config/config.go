@@ -29,6 +29,13 @@ type Config struct {
 	// AnalysisURL is the base URL of the Python graph analysis service
 	// (ANALYSIS_URL, default http://analysis:8000, its Docker Compose name).
 	AnalysisURL string
+	// MaxSnapshots caps stored scenario snapshots (SCENARIO_MAX_SNAPSHOTS,
+	// 1 to 100000, default 1000). At the cap POST /scenarios without
+	// base_snapshot_id answers 409; nothing is ever deleted.
+	MaxSnapshots int
+	// MaxConcurrentSimulations caps scenario simulations in progress at once
+	// (SCENARIO_MAX_CONCURRENT_SIMULATIONS, 1 to 8, default 2). More get 429.
+	MaxConcurrentSimulations int
 }
 
 // Load reads configuration from the process environment.
@@ -46,6 +53,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		MaxConcurrentRuns:     2,
 		SettlementLockTimeout: 5 * time.Second,
 		AnalysisURL:           "http://analysis:8000",
+
+		MaxSnapshots:             1000,
+		MaxConcurrentSimulations: 2,
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
@@ -78,6 +88,20 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("invalid ANALYSIS_URL %q: must be an http(s) base URL such as http://analysis:8000", v)
 		}
 		cfg.AnalysisURL = v
+	}
+	if v := strings.TrimSpace(getenv("SCENARIO_MAX_SNAPSHOTS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100_000 {
+			return Config{}, fmt.Errorf("invalid SCENARIO_MAX_SNAPSHOTS %q: must be 1 to 100000", v)
+		}
+		cfg.MaxSnapshots = n
+	}
+	if v := strings.TrimSpace(getenv("SCENARIO_MAX_CONCURRENT_SIMULATIONS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 8 {
+			return Config{}, fmt.Errorf("invalid SCENARIO_MAX_CONCURRENT_SIMULATIONS %q: must be 1 to 8", v)
+		}
+		cfg.MaxConcurrentSimulations = n
 	}
 	return cfg, nil
 }

@@ -4,7 +4,7 @@ Simulated interbank clearing, settlement and dependency-aware recovery engine.
 
 > **Educational simulation only.** No real banks, no real money. All data is simulated.
 
-Status: **Phase 5 (Graph analysis)** done, on top of Phases 1–3. Phase 4 (Kafka, Redis) is planned last.
+Status: **Phase 6 (Scenario simulation)** done, on top of Phases 1–3 and 5. Phase 4 (Kafka, Redis) is planned last.
 - Phase 1: repository structure, Go API with health checks, PostgreSQL schema
   (12 tables with constraints and ledger invariants), Next.js status page, Docker Compose.
 - Phase 2: REST APIs for banks, accounts and payments; strict validation;
@@ -19,6 +19,10 @@ Status: **Phase 5 (Graph analysis)** done, on top of Phases 1–3. Phase 4 (Kafk
 - Phase 5: Python graph analysis service (NetworkX): payment network, potentially affected payments, bank
   exposure, cycles. Findings are *potential* exposure, never proof of a dependency:
   [docs/phase5-summary.md](docs/phase5-summary.md).
+- Phase 6: what-if scenarios. A scenario stores a snapshot of the network, takes up to 20 disruptions (payment delay
+  or failure, liquidity shock, bank outage, increased volume) and is simulated by the Python service with the
+  FIFO or PRIORITY planner, never touching real data. Results are saved, hashed and replayable byte for byte;
+  snapshots, scenarios and results are append-only: [docs/phase6-summary.md](docs/phase6-summary.md).
 
 No frontend pages yet (Phase 8); no authentication yet; no Kafka or Redis yet (Phase 4).
 
@@ -93,6 +97,7 @@ scripts/endpoints-phase2.sh  http://localhost:8080 R1   # health, banks, account
 scripts/endpoints-phase3a.sh http://localhost:8080 R1   # batches: create, calculate, multi-pass run, results
 scripts/endpoints-phase3b.sh http://localhost:8080 R1   # liquidity, compensation, queue, ledger, attempts, cancel, mark-failed
 scripts/endpoints-phase5.sh  http://localhost:8080 R1   # graph analysis; stops the analysis service briefly to show the 503
+scripts/endpoints-phase6.sh  http://localhost:8080 S1   # what-if scenarios: snapshot, disruptions, analyze, replay, lock
 scripts/endpoints-phase3b.sh http://localhost:3000 R2   # the same through the frontend proxy
 ```
 
@@ -117,7 +122,8 @@ cd backend && go test ./... -v
 Analysis service (in Docker, nothing installed on the host):
 `docker build --target test -t clearset-analysis:test analysis-service && docker run --rm clearset-analysis:test`.
 
-One Go test calls the real analysis service. It is **skipped** unless `ANALYSIS_TEST_URL` is set:
+The Go tests that call the real analysis service (graph analysis, replay S5, races, the S6 conformance test, which
+takes about 5 minutes) are **skipped** unless `ANALYSIS_TEST_URL` is set:
 
 ```bash
 docker compose build analysis
@@ -128,7 +134,8 @@ export ANALYSIS_TEST_URL=http://localhost:8001      # then go test ./...; afterw
 Frontend: `cd frontend && npm run lint && npm run build`.
 
 **Race detector** (once per phase). It needs cgo, so it runs in a Linux Go container against the test database
-on the host. The image is about 1.25 GB, plus about 0.23 GB of module and build caches in two named volumes:
+on the host. (With the real analysis service as well, add
+`-e ANALYSIS_TEST_URL=http://host.docker.internal:8001`.) The image is about 1.25 GB, plus about 0.23 GB of module and build caches in two named volumes:
 
 ```bash
 docker run --rm -v "$PWD/backend:/src" -w /src \
