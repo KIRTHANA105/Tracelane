@@ -1,6 +1,25 @@
 @import "tailwindcss";
 
 @theme {
+  --color-canvas: #f1f2f4;
+  --color-ink: #020907;
+  --color-lime: #4ecb06;
+  --color-lime-soft: #dff5cc;
+  --color-sage: #cdd6c4;
+  --color-sage-deep: #8c9f82;
+  --color-olive: #5b6a2c;
+  --color-clay: #b4553a;
+  --color-card: #fbfbfa;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 }
+
+body { background: var(--color-canvas); color: var(--color-ink); }
+
+/* Refinement: shared surface treatment and number rendering */
+:root {
+  --shadow-soft: 0 1px 2px rgba(2, 9, 7, 0.04), 0 10px 28px -14px rgba(2, 9, 7, 0.10);
+  --shadow-lift: 0 1px 2px rgba(2, 9, 7, 0.05), 0 16px 36px -14px rgba(2, 9, 7, 0.16);
+}
+body { font-feature-settings: "tnum" 0, "cv11" 1; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+.tnum { font-variant-numeric: tabular-nums; }
