@@ -46,14 +46,9 @@ export function StatusPill({ status, reversed }: { status: string; reversed?: bo
   );
 }
 
-export function DemoBadge({ children = "DEMO" }: { children?: ReactNode }) {
-  return <span className="inline-flex items-center rounded-md border border-[#e0a458]/60 bg-[#fbf1dd] px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[#8a5a12]">{children}</span>;
-}
-
-export function Notice({ tone = "demo", children }: { tone?: "demo" | "info"; children: ReactNode }) {
+export function Notice({ children }: { tone?: "info"; children: ReactNode }) {
   return (
-    <div role="status" className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-[13px] leading-relaxed ${tone === "demo" ? "border-[#e0a458]/50 bg-[#fbf1dd] text-[#6f4a10]" : "border-ink/10 bg-white text-ink/70"}`}>
-      {tone === "demo" && <DemoBadge />}
+    <div role="status" className="flex items-start gap-3 rounded-2xl border border-ink/10 bg-white px-4 py-3 text-[13px] leading-relaxed text-ink/70">
       <div className="min-w-0">{children}</div>
     </div>
   );

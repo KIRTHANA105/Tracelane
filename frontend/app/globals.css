@@ -23,3 +23,14 @@ body { background: var(--color-canvas); color: var(--color-ink); }
 }
 body { font-feature-settings: "tnum" 0, "cv11" 1; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 .tnum { font-variant-numeric: tabular-nums; }
+
+/* Print / Save as PDF (the Reports page). Colours and bars are kept; chrome, buttons and shadows are not. */
+@media print {
+  @page { margin: 14mm; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  main { max-width: none !important; padding: 0 !important; }
+  section, tr, [role="alert"] { break-inside: avoid; }
+  section { box-shadow: none !important; }
+  .overflow-x-auto { overflow: visible !important; }
+}

@@ -7,6 +7,7 @@ import { formatMinor, formatMinorShort } from "@/lib/format";
 import { Card, Empty } from "@/components/dashboard/Card";
 import { Priority } from "@/components/dashboard/RecentPayments";
 import { Chip, LiveBadge, Page, SearchBox, StatusPill, th } from "@/components/ui";
+import { ManageBanks } from "@/components/forms/BankForms";
 
 type State = "short" | "covered" | "idle" | "unknown";
 const META: Record<State, { label: string; cls: string; dot: string; bar: string }> = {
@@ -21,7 +22,8 @@ type Filter = "ALL" | State | "INACTIVE";
 const PAGE = 14;
 
 export function BanksView() {
-  const live = useLive({ banks: true, accounts: true, network: true, payments: true });
+  const [version, setVersion] = useState(0); // bumps after a form succeeds, so the page re-reads the real data
+  const live = useLive({ banks: true, accounts: true, network: true, payments: true }, version);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
   const [limit, setLimit] = useState(PAGE);
@@ -93,6 +95,12 @@ export function BanksView() {
               {live.network && !live.network.ok && <p className="mt-3 text-xs text-clay">Obligations are unavailable ({live.network.reason}); liquidity status shows as unknown.</p>}
             </div>
           </section>
+
+          <Card className="mt-5" title="Manage banks" subtitle="Create a bank, open its account and move simulated liquidity.">
+            {banks && accounts ? <ManageBanks banks={banks} accounts={accounts} onChanged={() => setVersion((v) => v + 1)} />
+              : live.loading ? <p className="text-[13px] text-ink/50">Loading…</p>
+              : <Empty text="Banks and accounts could not be loaded, so these forms are unavailable. Reload the page to try again." />}
+          </Card>
 
           <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
             <Card className="lg:col-span-7" title="Bank directory" subtitle="Select a bank to see its position">

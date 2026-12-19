@@ -9,6 +9,7 @@ export const PILL: Record<string, { cls: string; dot: string }> = {
   HELD: { cls: "bg-sage/60 text-ink/70", dot: "bg-sage-deep" },
   DELAYED: { cls: "bg-[#f6e3c4] text-[#8a5a12]", dot: "bg-[#e0a458]" },
   REJECTED: { cls: "bg-[#f1d4cb] text-clay", dot: "bg-clay" },
+  FAILED: { cls: "bg-[#f1d4cb] text-clay", dot: "bg-clay" },
 };
 
 export function Priority({ level }: { level: number }) {

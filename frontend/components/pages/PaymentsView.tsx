@@ -1,17 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { dataOf, useLive } from "@/lib/live";
 import { formatMinor } from "@/lib/format";
 import { Card, Empty } from "@/components/dashboard/Card";
 import { Priority } from "@/components/dashboard/RecentPayments";
-import { LiveBadge, Page, SearchBox, StatusPill, th } from "@/components/ui";
+import { Chip, LiveBadge, Page, SearchBox, StatusPill, th } from "@/components/ui";
+import { CreatePaymentForm } from "@/components/forms/PaymentForm";
 
 const PAGE = 15;
 const ORDER = ["QUEUED", "DELAYED", "HELD", "VALIDATED", "SETTLED", "REJECTED"];
 
 export function PaymentsView() {
-  const live = useLive({ payments: true, banks: true });
+  const [version, setVersion] = useState(0); // bumps after a payment is created, so the list re-reads the real data
+  const [creating, setCreating] = useState(false);
+  const live = useLive({ payments: true, banks: true }, version);
   const [status, setStatus] = useState("ALL");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -59,7 +63,14 @@ export function PaymentsView() {
             </ul>
           </section>
 
-          <Card className="lg:col-span-9" title="Payment ledger view" subtitle={`${rows.length} shown · newest first`}>
+          <div className="min-w-0 space-y-5 lg:col-span-9">
+          <Card title="New payment" subtitle="Create a simulated payment. It is queued for settlement."
+            aside={<Chip active={creating} onClick={() => setCreating((c) => !c)}>{creating ? "Hide form" : "New payment"}</Chip>}>
+            {creating ? (dataOf(live.banks) ? <CreatePaymentForm banks={dataOf(live.banks)!} onDone={() => setVersion((v) => v + 1)} />
+              : <Empty text="Banks could not be loaded, so a payment cannot be created. Reload the page to try again." />)
+              : <p className="text-[13px] text-ink/50">Choose the banks, an amount in rupees and a priority. Open any payment below to see its history and hold, release or cancel it.</p>}
+          </Card>
+          <Card title="Payment ledger view" subtitle={`${rows.length} shown · newest first`}>
             <SearchBox value={query} onChange={(v) => { setQuery(v); setLimit(PAGE); }} placeholder="Search reference, payment ID or bank code" />
             <div className="-mx-2 mt-5 sm:-mx-3">
               <table className="w-full table-fixed text-sm">
@@ -75,7 +86,7 @@ export function PaymentsView() {
                   {rows.slice(0, limit).map((p) => (
                     <tr key={p.id} className="border-t border-ink/[0.07] transition-colors hover:bg-sage/30">
                       <td className="px-3 py-3.5">
-                        <span className="block truncate font-mono text-[12.5px] font-semibold" title={p.external_ref}>{p.external_ref}</span>
+                        <Link href={`/payments/${p.id}`} className="block truncate font-mono text-[12.5px] font-semibold underline-offset-2 hover:text-olive hover:underline" title={`Open ${p.external_ref}`}>{p.external_ref}</Link>
                         <span className="mt-0.5 block truncate font-mono text-[10.5px] text-ink/40" title={p.id}>#{p.id.slice(0, 8)}</span>
                       </td>
                       <td className="px-3 py-3.5">
@@ -99,6 +110,7 @@ export function PaymentsView() {
               {rows.length > limit && <button type="button" onClick={() => setLimit(limit + PAGE)} className="rounded-full bg-ink px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-olive">Show {Math.min(PAGE, rows.length - limit)} more</button>}
             </div>
           </Card>
+          </div>
         </div>
       )}
     </Page>

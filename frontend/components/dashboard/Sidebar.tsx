@@ -8,6 +8,8 @@ const WORKSPACE = [
   { href: "/", label: "Overview", icon: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
   { href: "/banks", label: "Banks", icon: "M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6" },
   { href: "/payments", label: "Payments", icon: "M4 8h14l-3-3M20 16H6l3 3" },
+  { href: "/clearing", label: "Clearing", icon: "M4 7h10l-3-3M20 17H10l3 3M4 12h16" },
+  { href: "/settlement", label: "Settlement", icon: "M5 12l4 4 10-10M4 20h16" },
   { href: "/network", label: "Payment network", icon: "M5 5h2v2H5zM17 5h2v2h-2zM11 17h2v2h-2zM7 6l5 11M17 6l-5 11" },
   { href: "/scenarios", label: "Scenario simulator", icon: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4" },
   { href: "/reports", label: "Reports", icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" },
@@ -84,13 +86,13 @@ export function Sidebar() {
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-ink/[0.08] bg-card px-5 py-7 lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-ink/[0.08] bg-card px-5 py-7 lg:flex print:hidden">
         <div className="px-1.5"><Brand /></div>
         <div className="mt-10 flex flex-1 flex-col"><NavContent /></div>
       </aside>
 
       {/* Mobile and tablet: top bar + drawer */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-ink/[0.08] bg-card/95 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-ink/[0.08] bg-card/95 px-4 py-3 backdrop-blur lg:hidden print:hidden">
         <Brand />
         <button
           type="button"
