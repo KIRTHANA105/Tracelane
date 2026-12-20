@@ -8,10 +8,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /srv
 COPY requirements.txt .
-RUN pip install --root-user-action=ignore -r requirements.txt
+# numpy's own test suites (about 16 MB) are never imported at runtime; removed in the same layer so
+# the space is really saved. pandas 3 wheels ship no tests. Nothing else is trimmed.
+RUN pip install --root-user-action=ignore -r requirements.txt \
+ && find /usr/local/lib/python3.12/site-packages/numpy -type d -name tests -prune -exec rm -rf {} +
 COPY app ./app
 COPY graph ./graph
 COPY simulation ./simulation
+COPY recovery ./recovery
 
 FROM base AS test
 COPY requirements-dev.txt .

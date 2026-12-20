@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timedelta
 
 from app.schemas import (BankOutage, IncreasedVolume, LiquidityShock, PaymentDelay, PaymentFailure,
                          SimulateRequest, Snapshot)
@@ -21,8 +22,21 @@ def snapshot_hash(s: Snapshot) -> str:
     return hashlib.sha256(json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def inputs(s: Snapshot) -> tuple[list[Payment], dict[str, int], dict[str, tuple[str, str]]]:
-    """The payments a batch run could contain, the balances and the banks."""
+def deadline_slot(deadline_at: datetime | None, as_of: datetime, slot_minutes: int) -> int | None:
+    """The last slot that is still on time: slot t happens at as_of + t * slot_minutes, and Phase 6
+    flags a deadline as missed when that time is after deadline_at. Negative when the deadline is
+    already past at the snapshot. Floor division of timedeltas is exact (integer microseconds)."""
+    if deadline_at is None:
+        return None
+    return (deadline_at - as_of) // timedelta(minutes=slot_minutes)
+
+
+def inputs(s: Snapshot, slot_minutes: int | None = None) -> tuple[list[Payment], dict[str, int],
+                                                                  dict[str, tuple[str, str]]]:
+    """The payments a batch run could contain, the balances and the banks.
+
+    With slot_minutes, each payment also gets its deadline slot (FEASIBLE_FIRST and Phase 7 use it).
+    """
     banks = {b.id: (b.bank_code, b.status) for b in s.banks}
     balances = {a.bank_id: a.available_minor for a in s.balances}
     payments = []
@@ -35,8 +49,9 @@ def inputs(s: Snapshot) -> tuple[list[Payment], dict[str, int], dict[str, tuple[
                 raise SimulationError("bank_without_account",
                                       f"payment {p.id} uses bank {bank}, which has no account in the snapshot",
                                       {"payment_id": p.id, "bank_id": bank})
+        dslot = None if slot_minutes is None else deadline_slot(p.deadline_at, s.as_of, slot_minutes)
         payments.append(Payment(p.id, p.external_ref, p.payer_bank_id, p.payee_bank_id, p.amount_minor,
-                                p.priority, p.deadline_at, (0, p.created_at, p.id), p.status))
+                                p.priority, p.deadline_at, (0, p.created_at, p.id), p.status, deadline_slot=dslot))
     return payments, balances, banks
 
 

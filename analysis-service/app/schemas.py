@@ -181,7 +181,7 @@ Disruption = Annotated[
 
 class SimulateRequest(Frozen):
     snapshot: Snapshot
-    strategy: Literal["FIFO", "PRIORITY"]
+    strategy: Literal["FIFO", "PRIORITY", "FEASIBLE_FIRST"]  # CP_SAT plans with /v1/recover
     seed: Annotated[StrictInt, Field(ge=0, le=INT64_MAX)]
     horizon_slots: SlotCount = 10
     slot_minutes: Annotated[StrictInt, Field(ge=1, le=1440)] = 60

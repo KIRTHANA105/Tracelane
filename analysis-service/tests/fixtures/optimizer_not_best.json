@@ -1,0 +1,1070 @@
+{
+ "LOWER_OBJECTIVE": {
+  "snapshot": {
+   "snapshot_version": 1,
+   "as_of": "2026-12-11T12:00:00+00:00",
+   "currency": "INR",
+   "banks": [
+    {
+     "id": "B0",
+     "bank_code": "SIMB0",
+     "name": "Simulated Bank B0",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B1",
+     "bank_code": "SIMB1",
+     "name": "Simulated Bank B1",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B2",
+     "bank_code": "SIMB2",
+     "name": "Simulated Bank B2",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B3",
+     "bank_code": "SIMB3",
+     "name": "Simulated Bank B3",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B4",
+     "bank_code": "SIMB4",
+     "name": "Simulated Bank B4",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B5",
+     "bank_code": "SIMB5",
+     "name": "Simulated Bank B5",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B6",
+     "bank_code": "SIMB6",
+     "name": "Simulated Bank B6",
+     "status": "ACTIVE"
+    }
+   ],
+   "balances": [
+    {
+     "bank_id": "B0",
+     "currency": "INR",
+     "available_minor": 1548
+    },
+    {
+     "bank_id": "B1",
+     "currency": "INR",
+     "available_minor": 0
+    },
+    {
+     "bank_id": "B2",
+     "currency": "INR",
+     "available_minor": 1224
+    },
+    {
+     "bank_id": "B3",
+     "currency": "INR",
+     "available_minor": 659
+    },
+    {
+     "bank_id": "B4",
+     "currency": "INR",
+     "available_minor": 1082
+    },
+    {
+     "bank_id": "B5",
+     "currency": "INR",
+     "available_minor": 105
+    },
+    {
+     "bank_id": "B6",
+     "currency": "INR",
+     "available_minor": 192
+    }
+   ],
+   "payments": [
+    {
+     "id": "P0",
+     "external_ref": "SIM-P0",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B3",
+     "amount_minor": 687,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T18:30:00+00:00",
+     "created_at": "2026-12-11T09:00:00+00:00"
+    },
+    {
+     "id": "P1",
+     "external_ref": "SIM-P1",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B6",
+     "amount_minor": 201,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:01:00+00:00"
+    },
+    {
+     "id": "P2",
+     "external_ref": "SIM-P2",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B3",
+     "amount_minor": 664,
+     "currency": "INR",
+     "priority": 5,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T21:30:00+00:00",
+     "created_at": "2026-12-11T09:02:00+00:00"
+    },
+    {
+     "id": "P3",
+     "external_ref": "SIM-P3",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B5",
+     "amount_minor": 41,
+     "currency": "INR",
+     "priority": 1,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T16:30:00+00:00",
+     "created_at": "2026-12-11T09:03:00+00:00"
+    },
+    {
+     "id": "P4",
+     "external_ref": "SIM-P4",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B5",
+     "amount_minor": 592,
+     "currency": "INR",
+     "priority": 4,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T14:30:00+00:00",
+     "created_at": "2026-12-11T09:04:00+00:00"
+    },
+    {
+     "id": "P5",
+     "external_ref": "SIM-P5",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B3",
+     "amount_minor": 96,
+     "currency": "INR",
+     "priority": 4,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:05:00+00:00"
+    },
+    {
+     "id": "P6",
+     "external_ref": "SIM-P6",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B6",
+     "amount_minor": 708,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:06:00+00:00"
+    },
+    {
+     "id": "P7",
+     "external_ref": "SIM-P7",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B0",
+     "amount_minor": 468,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:07:00+00:00"
+    },
+    {
+     "id": "P8",
+     "external_ref": "SIM-P8",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B1",
+     "amount_minor": 325,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:08:00+00:00"
+    },
+    {
+     "id": "P9",
+     "external_ref": "SIM-P9",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B1",
+     "amount_minor": 183,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:09:00+00:00"
+    },
+    {
+     "id": "P10",
+     "external_ref": "SIM-P10",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B0",
+     "amount_minor": 563,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:10:00+00:00"
+    },
+    {
+     "id": "P11",
+     "external_ref": "SIM-P11",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B3",
+     "amount_minor": 132,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:11:00+00:00"
+    },
+    {
+     "id": "P12",
+     "external_ref": "SIM-P12",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B3",
+     "amount_minor": 172,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T13:30:00+00:00",
+     "created_at": "2026-12-11T09:12:00+00:00"
+    },
+    {
+     "id": "P13",
+     "external_ref": "SIM-P13",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B3",
+     "amount_minor": 544,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:13:00+00:00"
+    },
+    {
+     "id": "P14",
+     "external_ref": "SIM-P14",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B2",
+     "amount_minor": 417,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T19:30:00+00:00",
+     "created_at": "2026-12-11T09:14:00+00:00"
+    },
+    {
+     "id": "P15",
+     "external_ref": "SIM-P15",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B0",
+     "amount_minor": 517,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:15:00+00:00"
+    },
+    {
+     "id": "P16",
+     "external_ref": "SIM-P16",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B5",
+     "amount_minor": 623,
+     "currency": "INR",
+     "priority": 1,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T18:30:00+00:00",
+     "created_at": "2026-12-11T09:16:00+00:00"
+    },
+    {
+     "id": "P17",
+     "external_ref": "SIM-P17",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B5",
+     "amount_minor": 485,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:17:00+00:00"
+    },
+    {
+     "id": "P18",
+     "external_ref": "SIM-P18",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B6",
+     "amount_minor": 787,
+     "currency": "INR",
+     "priority": 2,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:18:00+00:00"
+    },
+    {
+     "id": "P19",
+     "external_ref": "SIM-P19",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B5",
+     "amount_minor": 379,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:19:00+00:00"
+    },
+    {
+     "id": "P20",
+     "external_ref": "SIM-P20",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B0",
+     "amount_minor": 216,
+     "currency": "INR",
+     "priority": 2,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T12:30:00+00:00",
+     "created_at": "2026-12-11T09:20:00+00:00"
+    },
+    {
+     "id": "P21",
+     "external_ref": "SIM-P21",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B0",
+     "amount_minor": 126,
+     "currency": "INR",
+     "priority": 5,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:21:00+00:00"
+    },
+    {
+     "id": "P22",
+     "external_ref": "SIM-P22",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B3",
+     "amount_minor": 224,
+     "currency": "INR",
+     "priority": 2,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T16:30:00+00:00",
+     "created_at": "2026-12-11T09:22:00+00:00"
+    },
+    {
+     "id": "P23",
+     "external_ref": "SIM-P23",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B4",
+     "amount_minor": 182,
+     "currency": "INR",
+     "priority": 2,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:23:00+00:00"
+    },
+    {
+     "id": "P24",
+     "external_ref": "SIM-P24",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B1",
+     "amount_minor": 305,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:24:00+00:00"
+    },
+    {
+     "id": "P25",
+     "external_ref": "SIM-P25",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B3",
+     "amount_minor": 241,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T12:30:00+00:00",
+     "created_at": "2026-12-11T09:25:00+00:00"
+    },
+    {
+     "id": "P26",
+     "external_ref": "SIM-P26",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B5",
+     "amount_minor": 710,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:26:00+00:00"
+    },
+    {
+     "id": "P27",
+     "external_ref": "SIM-P27",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B3",
+     "amount_minor": 626,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T12:30:00+00:00",
+     "created_at": "2026-12-11T09:27:00+00:00"
+    },
+    {
+     "id": "P28",
+     "external_ref": "SIM-P28",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B4",
+     "amount_minor": 80,
+     "currency": "INR",
+     "priority": 5,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T18:30:00+00:00",
+     "created_at": "2026-12-11T09:28:00+00:00"
+    },
+    {
+     "id": "P29",
+     "external_ref": "SIM-P29",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B6",
+     "amount_minor": 464,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:29:00+00:00"
+    },
+    {
+     "id": "P30",
+     "external_ref": "SIM-P30",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B4",
+     "amount_minor": 82,
+     "currency": "INR",
+     "priority": 2,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T11:30:00+00:00",
+     "created_at": "2026-12-11T09:30:00+00:00"
+    },
+    {
+     "id": "P31",
+     "external_ref": "SIM-P31",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B4",
+     "amount_minor": 257,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:31:00+00:00"
+    },
+    {
+     "id": "P32",
+     "external_ref": "SIM-P32",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B3",
+     "amount_minor": 398,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:32:00+00:00"
+    },
+    {
+     "id": "P33",
+     "external_ref": "SIM-P33",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B3",
+     "amount_minor": 421,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:33:00+00:00"
+    },
+    {
+     "id": "P34",
+     "external_ref": "SIM-P34",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B0",
+     "amount_minor": 137,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:34:00+00:00"
+    },
+    {
+     "id": "P35",
+     "external_ref": "SIM-P35",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B5",
+     "amount_minor": 633,
+     "currency": "INR",
+     "priority": 2,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T12:30:00+00:00",
+     "created_at": "2026-12-11T09:35:00+00:00"
+    }
+   ]
+  },
+  "seed": 281148,
+  "horizon_slots": 10,
+  "slot_minutes": 60,
+  "disruptions": [
+   {
+    "type": "PAYMENT_DELAY",
+    "payment_id": "P19",
+    "delay_slots": 1
+   },
+   {
+    "type": "PAYMENT_FAILURE",
+    "payment_id": "P21"
+   }
+  ],
+  "settings": {
+   "deterministic_budget_milli": 20
+  }
+ },
+ "NO_SCHEDULE": {
+  "snapshot": {
+   "snapshot_version": 1,
+   "as_of": "2026-12-11T12:00:00+00:00",
+   "currency": "INR",
+   "banks": [
+    {
+     "id": "B0",
+     "bank_code": "SIMB0",
+     "name": "Simulated Bank B0",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B1",
+     "bank_code": "SIMB1",
+     "name": "Simulated Bank B1",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B2",
+     "bank_code": "SIMB2",
+     "name": "Simulated Bank B2",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B3",
+     "bank_code": "SIMB3",
+     "name": "Simulated Bank B3",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B4",
+     "bank_code": "SIMB4",
+     "name": "Simulated Bank B4",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B5",
+     "bank_code": "SIMB5",
+     "name": "Simulated Bank B5",
+     "status": "ACTIVE"
+    },
+    {
+     "id": "B6",
+     "bank_code": "SIMB6",
+     "name": "Simulated Bank B6",
+     "status": "ACTIVE"
+    }
+   ],
+   "balances": [
+    {
+     "bank_id": "B0",
+     "currency": "INR",
+     "available_minor": 1814
+    },
+    {
+     "bank_id": "B1",
+     "currency": "INR",
+     "available_minor": 1648
+    },
+    {
+     "bank_id": "B2",
+     "currency": "INR",
+     "available_minor": 1987
+    },
+    {
+     "bank_id": "B3",
+     "currency": "INR",
+     "available_minor": 0
+    },
+    {
+     "bank_id": "B4",
+     "currency": "INR",
+     "available_minor": 1663
+    },
+    {
+     "bank_id": "B5",
+     "currency": "INR",
+     "available_minor": 2299
+    },
+    {
+     "bank_id": "B6",
+     "currency": "INR",
+     "available_minor": 1162
+    }
+   ],
+   "payments": [
+    {
+     "id": "P0",
+     "external_ref": "SIM-P0",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B4",
+     "amount_minor": 506,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:00:00+00:00"
+    },
+    {
+     "id": "P1",
+     "external_ref": "SIM-P1",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B2",
+     "amount_minor": 728,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:01:00+00:00"
+    },
+    {
+     "id": "P2",
+     "external_ref": "SIM-P2",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B1",
+     "amount_minor": 362,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:02:00+00:00"
+    },
+    {
+     "id": "P3",
+     "external_ref": "SIM-P3",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B5",
+     "amount_minor": 150,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:03:00+00:00"
+    },
+    {
+     "id": "P4",
+     "external_ref": "SIM-P4",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B0",
+     "amount_minor": 272,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:04:00+00:00"
+    },
+    {
+     "id": "P5",
+     "external_ref": "SIM-P5",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B5",
+     "amount_minor": 518,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T18:30:00+00:00",
+     "created_at": "2026-12-11T09:05:00+00:00"
+    },
+    {
+     "id": "P6",
+     "external_ref": "SIM-P6",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B6",
+     "amount_minor": 119,
+     "currency": "INR",
+     "priority": 5,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:06:00+00:00"
+    },
+    {
+     "id": "P7",
+     "external_ref": "SIM-P7",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B0",
+     "amount_minor": 589,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:07:00+00:00"
+    },
+    {
+     "id": "P8",
+     "external_ref": "SIM-P8",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B4",
+     "amount_minor": 558,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T20:30:00+00:00",
+     "created_at": "2026-12-11T09:08:00+00:00"
+    },
+    {
+     "id": "P9",
+     "external_ref": "SIM-P9",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B2",
+     "amount_minor": 344,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:09:00+00:00"
+    },
+    {
+     "id": "P10",
+     "external_ref": "SIM-P10",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B5",
+     "amount_minor": 387,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T20:30:00+00:00",
+     "created_at": "2026-12-11T09:10:00+00:00"
+    },
+    {
+     "id": "P11",
+     "external_ref": "SIM-P11",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B4",
+     "amount_minor": 316,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T20:30:00+00:00",
+     "created_at": "2026-12-11T09:11:00+00:00"
+    },
+    {
+     "id": "P12",
+     "external_ref": "SIM-P12",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B5",
+     "amount_minor": 741,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:12:00+00:00"
+    },
+    {
+     "id": "P13",
+     "external_ref": "SIM-P13",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B6",
+     "amount_minor": 192,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:13:00+00:00"
+    },
+    {
+     "id": "P14",
+     "external_ref": "SIM-P14",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B5",
+     "amount_minor": 748,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:14:00+00:00"
+    },
+    {
+     "id": "P15",
+     "external_ref": "SIM-P15",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B1",
+     "amount_minor": 613,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:15:00+00:00"
+    },
+    {
+     "id": "P16",
+     "external_ref": "SIM-P16",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B0",
+     "amount_minor": 644,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:16:00+00:00"
+    },
+    {
+     "id": "P17",
+     "external_ref": "SIM-P17",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B3",
+     "amount_minor": 734,
+     "currency": "INR",
+     "priority": 4,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:17:00+00:00"
+    },
+    {
+     "id": "P18",
+     "external_ref": "SIM-P18",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B1",
+     "amount_minor": 700,
+     "currency": "INR",
+     "priority": 4,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T18:30:00+00:00",
+     "created_at": "2026-12-11T09:18:00+00:00"
+    },
+    {
+     "id": "P19",
+     "external_ref": "SIM-P19",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B5",
+     "amount_minor": 271,
+     "currency": "INR",
+     "priority": 1,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:19:00+00:00"
+    },
+    {
+     "id": "P20",
+     "external_ref": "SIM-P20",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B0",
+     "amount_minor": 672,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:20:00+00:00"
+    },
+    {
+     "id": "P21",
+     "external_ref": "SIM-P21",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B1",
+     "amount_minor": 505,
+     "currency": "INR",
+     "priority": 1,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:21:00+00:00"
+    },
+    {
+     "id": "P22",
+     "external_ref": "SIM-P22",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B6",
+     "amount_minor": 341,
+     "currency": "INR",
+     "priority": 1,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:22:00+00:00"
+    },
+    {
+     "id": "P23",
+     "external_ref": "SIM-P23",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B4",
+     "amount_minor": 601,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:23:00+00:00"
+    },
+    {
+     "id": "P24",
+     "external_ref": "SIM-P24",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B1",
+     "amount_minor": 399,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T18:30:00+00:00",
+     "created_at": "2026-12-11T09:24:00+00:00"
+    },
+    {
+     "id": "P25",
+     "external_ref": "SIM-P25",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B2",
+     "amount_minor": 498,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:25:00+00:00"
+    },
+    {
+     "id": "P26",
+     "external_ref": "SIM-P26",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B0",
+     "amount_minor": 11,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T21:30:00+00:00",
+     "created_at": "2026-12-11T09:26:00+00:00"
+    },
+    {
+     "id": "P27",
+     "external_ref": "SIM-P27",
+     "payer_bank_id": "B0",
+     "payee_bank_id": "B2",
+     "amount_minor": 487,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:27:00+00:00"
+    },
+    {
+     "id": "P28",
+     "external_ref": "SIM-P28",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B0",
+     "amount_minor": 776,
+     "currency": "INR",
+     "priority": 1,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T20:30:00+00:00",
+     "created_at": "2026-12-11T09:28:00+00:00"
+    },
+    {
+     "id": "P29",
+     "external_ref": "SIM-P29",
+     "payer_bank_id": "B3",
+     "payee_bank_id": "B5",
+     "amount_minor": 794,
+     "currency": "INR",
+     "priority": 3,
+     "status": "DELAYED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:29:00+00:00"
+    },
+    {
+     "id": "P30",
+     "external_ref": "SIM-P30",
+     "payer_bank_id": "B4",
+     "payee_bank_id": "B1",
+     "amount_minor": 522,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:30:00+00:00"
+    },
+    {
+     "id": "P31",
+     "external_ref": "SIM-P31",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B1",
+     "amount_minor": 438,
+     "currency": "INR",
+     "priority": 4,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T12:30:00+00:00",
+     "created_at": "2026-12-11T09:31:00+00:00"
+    },
+    {
+     "id": "P32",
+     "external_ref": "SIM-P32",
+     "payer_bank_id": "B2",
+     "payee_bank_id": "B1",
+     "amount_minor": 264,
+     "currency": "INR",
+     "priority": 3,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T19:30:00+00:00",
+     "created_at": "2026-12-11T09:32:00+00:00"
+    },
+    {
+     "id": "P33",
+     "external_ref": "SIM-P33",
+     "payer_bank_id": "B5",
+     "payee_bank_id": "B1",
+     "amount_minor": 300,
+     "currency": "INR",
+     "priority": 5,
+     "status": "DELAYED",
+     "deadline_at": "2026-12-11T11:30:00+00:00",
+     "created_at": "2026-12-11T09:33:00+00:00"
+    },
+    {
+     "id": "P34",
+     "external_ref": "SIM-P34",
+     "payer_bank_id": "B6",
+     "payee_bank_id": "B3",
+     "amount_minor": 297,
+     "currency": "INR",
+     "priority": 2,
+     "status": "QUEUED",
+     "deadline_at": "2026-12-11T16:30:00+00:00",
+     "created_at": "2026-12-11T09:34:00+00:00"
+    },
+    {
+     "id": "P35",
+     "external_ref": "SIM-P35",
+     "payer_bank_id": "B1",
+     "payee_bank_id": "B6",
+     "amount_minor": 720,
+     "currency": "INR",
+     "priority": 4,
+     "status": "QUEUED",
+     "deadline_at": null,
+     "created_at": "2026-12-11T09:35:00+00:00"
+    }
+   ]
+  },
+  "seed": 277227,
+  "horizon_slots": 10,
+  "slot_minutes": 60,
+  "disruptions": [],
+  "settings": {
+   "deterministic_budget_milli": 20
+  }
+ }
+}

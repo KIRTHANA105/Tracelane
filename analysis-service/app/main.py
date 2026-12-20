@@ -18,6 +18,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.schemas import (INT64_MAX, AffectedRequest, ExposureRequest, NetworkRequest, SimulateRequest, Snapshot,
                          ValidateRequest, check_snapshot)
 from graph import analyses
+from recovery import compare
+from recovery.config import RecoverRequest
 from simulation import report
 
 log = logging.getLogger("clearset.analysis")
@@ -144,3 +146,13 @@ def simulate(req: SimulateRequest) -> Response:
 @app.post("/v1/validate")
 def validate(req: ValidateRequest) -> Response:
     return run(req.snapshot, lambda: report.validate(req))
+
+
+@app.post("/v1/recover")
+def recover(req: RecoverRequest) -> Response:
+    """All four recovery strategies on one problem. `result` is deterministic (hash it); `timing`
+    holds wall-clock milliseconds and is not."""
+    def go() -> dict:
+        result, timing = compare.recover(req)
+        return {"result": result, "timing": timing}
+    return run(req.snapshot, go)

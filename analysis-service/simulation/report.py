@@ -123,7 +123,7 @@ def _exposure(req: SimulateRequest, ev: Events, affected: dict) -> dict | None:
 def analyze(req: SimulateRequest) -> dict:
     s = req.snapshot
     digest = scenario.snapshot_hash(s)
-    originals, balances, banks = scenario.inputs(s)
+    originals, balances, banks = scenario.inputs(s, req.slot_minutes)
     ev = scenario.events(req, originals, balances, banks, digest)
 
     budget = engine.Budget(engine.MAX_ATTEMPTS)

@@ -3,3 +3,15 @@ fastapi==0.167.0
 uvicorn==0.56.0
 networkx==3.7
 pydantic==2.14.4
+# Phase 7: CP-SAT. ortools' cp_model imports pandas and numpy at module load, so they cannot be
+# left out (measured: docs/phase7-summary.md). Transitive versions pinned for a reproducible image;
+# the optimizer's engine_version records the ortools version.
+ortools==9.15.6755
+absl-py==2.5.1
+immutabledict==4.3.1
+numpy==2.5.5
+pandas==3.1.2
+protobuf==6.33.6
+python-dateutil==4.0.0
+tzdata==2026.6
+typing_extensions==4.16.0
