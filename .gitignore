@@ -26,3 +26,15 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Scratch, logs and tooling output
+*.log
+*.tmp
+*.bak
+tmp/
+scratch/
+coverage/
+.mypy_cache/
+.ruff_cache/
+.claude/settings.local.json
+.github/modernize/.runtime/

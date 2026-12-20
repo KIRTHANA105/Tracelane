@@ -1,4 +1,4 @@
-# ClearSet API (Phases 2, 3 and 5)
+# Tracelane API (Phases 2, 3, 5, 6 and 7)
 
 Base path `/api/v1`. All data is **simulated**. Requests and responses are JSON.
 There is no authentication yet; every change is recorded with actor `"unauthenticated"`.
@@ -45,7 +45,7 @@ object, be at most 64 KB, and contain no unknown fields.
 | 422 | `idempotency_key_reused` | key already used with a different request (or on another endpoint or account) |
 | 422 | `system_bank_not_allowed` | the simulated funding-source bank (`SIMFUND`) cannot get accounts, send or receive payments |
 | 422 | `funding_source_not_adjustable` | liquidity is adjusted on participant accounts only |
-| 422 | `strategy_not_available` | `FEASIBLE_FIRST` / `CP_SAT` are not implemented yet (Phase 7) |
+| 422 | `strategy_not_available` | `FEASIBLE_FIRST` / `CP_SAT` for a real settlement batch (`POST /clearing/batches`); they are available in scenarios (Phase 7) |
 | 422 | `no_eligible_payments` / `payment_not_found` (POST /clearing/batches) | nothing to put in a batch / a listed payment does not exist |
 | 422 | `payment_not_analyzable` | affected-payments for a payment that is not QUEUED, HELD, DELAYED or FAILED (`details.status`, `allowed_statuses`) |
 | 422 | `network_too_large` | more than 5,000 banks or 20,000 payments to analyze (`details.max_banks` or `max_payments`) |
@@ -366,9 +366,9 @@ real data is never changed. Every response carries a `disclaimer`: a simulation 
 |---|---|---|---|
 | POST | `/scenarios` | `{name, seed, horizon_slots?, slot_minutes?, base_snapshot_id?}` (`seed` is required; horizon 1–50, default 10; slot 1–1440 minutes, default 60) | 201 scenario with its snapshot (`id`, `sha256`, counts) |
 | GET | `/scenarios` | `limit`, `cursor` | 200 page of scenarios |
-| GET | `/scenarios/{id}` | `strategy` (`FIFO` or `PRIORITY`) adds `result`: the stored simulation, byte for byte | 200 scenario, `disruptions`, `results[]`, `config_locked` |
+| GET | `/scenarios/{id}` | `strategy` (`FIFO`, `PRIORITY` or `FEASIBLE_FIRST`) adds `result`: the stored simulation, byte for byte | 200 scenario, `disruptions`, `results[]`, `config_locked` |
 | POST | `/scenarios/{id}/disruptions` | one disruption (below) | 201 scenario |
-| POST | `/scenarios/{id}/analyze` | `{strategy}`: `FIFO` or `PRIORITY` | 201 first result of this strategy, 200 replay |
+| POST | `/scenarios/{id}/analyze` | `{strategy}`: `FIFO`, `PRIORITY`, `FEASIBLE_FIRST`, or `CP_SAT` (alias of optimize, see below) | 201 first result of this strategy, 200 replay |
 
 Without `base_snapshot_id`, creating a scenario takes a new snapshot (one `REPEATABLE READ` transaction) and stores
 its exact bytes with their SHA-256. With it, the scenario reuses a stored snapshot (404 `snapshot_not_found`).
@@ -399,7 +399,6 @@ a new scenario on the same snapshot with `base_snapshot_id`.
 | 409 | `snapshot_limit_reached` | the stored snapshots reached `SCENARIO_MAX_SNAPSHOTS` (default 1,000). **Nothing is deleted:** there is no delete or purge endpoint. The message says to reuse a snapshot or raise the limit; `details {limit, stored}` |
 | 409 | `scenario_locked`, `scenario_config_changed` | see above |
 | 422 | `network_too_large`, `snapshot_too_large` | more than 1,000 banks, 5,000 payments or 4 MB |
-| 422 | `strategy_not_available` | `FEASIBLE_FIRST` and `CP_SAT` come in Phase 7 |
 | 422 | `simulation_too_large` | more than 25,000 settlement attempts in the two runs |
 | 429 | `simulation_capacity_reached` | `SCENARIO_MAX_CONCURRENT_SIMULATIONS` (default 2) already running; `Retry-After: 5` |
 | 502 / 503 | `analysis_error` / `analysis_unavailable` | the service answered badly or is down (10 s timeout) |

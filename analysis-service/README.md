@@ -1,6 +1,6 @@
-# ClearSet analysis service (simulated)
+# Tracelane analysis service (simulated)
 
-Python 3.12, FastAPI and NetworkX. Graph analysis and scenario simulation of the **simulated** payment network. Every
+Python 3.12, FastAPI and NetworkX. Graph analysis, scenario simulation and recovery optimization (OR-Tools CP-SAT) of the **simulated** payment network. Every
 graph finding is *potential exposure*: a path in the graph shows where a delay could spread and never proves that one payment
 depends on another.
 
@@ -18,6 +18,7 @@ not published.
 | POST | `/v1/bank-exposure` | `{snapshot, bank_id}` |
 | POST | `/v1/simulate` | `{snapshot, strategy, seed, horizon_slots?, slot_minutes?, disruptions?}` |
 | POST | `/v1/validate` | `{snapshot, seed, horizon_slots?, slot_minutes?, disruptions?}`: checks the disruptions like `/v1/simulate` and runs nothing |
+| POST | `/v1/recover` | `{snapshot, seed, horizon_slots?, slot_minutes?, disruptions?, recovery?, settings?}`: FIFO, PRIORITY, FEASIBLE_FIRST and CP_SAT on the disrupted timeline, with a computed comparison (at most 40 payments that can settle) |
 
 `/v1/simulate` runs a baseline and a disrupted timeline and returns both (attempts, outcomes, metrics, balances),
 the `SIMULATION_CONFIRMED` affected payments and, separately, the potential exposure of delayed and failed

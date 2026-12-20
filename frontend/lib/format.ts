@@ -16,11 +16,6 @@ export function formatMinorShort(minor: number): string {
   return `${sign}₹${Math.round(rupees)}`;
 }
 
-export function formatWhen(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
 // ---- Exact, bigint-safe functions (added beside formatMinor, which is unchanged) ----
 
 /** Sum of minor-unit amounts without ever passing through a float or exceeding 2^53 silently. */
