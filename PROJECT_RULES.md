@@ -1,4 +1,4 @@
-# ClearSet: Claude Code instructions
+# Tracelane: project rules and instructions
 
 (Replace "ClearSet" with the final project name when decided.)
 
@@ -8,7 +8,7 @@ Educational simulation only. No real banks, no real money. Label all data as sim
 ## Read first
 - docs/spec.md: full requirements
 - docs/plan.md: build phases. Work on ONE phase at a time, only the one I name.
-- docs/prompts.md: the prompts I use for each phase
+- docs/phase7-plan.md: the Phase 7 design and measured solve times
 
 ## Stack (do not change without asking)
 - frontend/: Next.js, TypeScript, Tailwind CSS, Recharts, React Flow
@@ -51,4 +51,4 @@ Educational simulation only. No real banks, no real money. Label all data as sim
 - Analysis tests (in Docker, nothing installed on the host): docker build --target test -t clearset-analysis:test analysis-service && docker run --rm clearset-analysis:test
 - Frontend: cd frontend && npm run dev
 - Race detector (once per phase): see README "Tests" (golang:1.27-bookworm container, ~1.5 GB; remove the image and volumes afterwards)
-- API walkthroughs: scripts/endpoints-phase2.sh, scripts/endpoints-phase3a.sh, scripts/endpoints-phase3b.sh, scripts/endpoints-phase5.sh, scripts/endpoints-phase6.sh BASE_URL TAG
+- Seed demo data (empty database only): python scripts/seed/seed.py [BASE_URL]

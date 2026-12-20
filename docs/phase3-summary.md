@@ -1,6 +1,6 @@
 # Phase 3 (Financial engine): summary
 
-All data is simulated. The design is in [phase3-plan.md](phase3-plan.md). The endpoints are in
+All data is simulated. The design is described below. The endpoints are in
 [api.md](api.md), the schema in [database.md](database.md), and the decisions in [assumptions.md](assumptions.md).
 
 **Built:**
@@ -71,7 +71,7 @@ recording "payment busy" would itself wait on the busy payment.
 ## How to run
 - `cd backend && go test ./...`, with `TEST_DATABASE_URL` set for the database tests (see README).
 - `go test -race ./...` runs once per phase in `golang:1.27-bookworm` (see README).
-- `scripts/endpoints-phase3a.sh` and `scripts/endpoints-phase3b.sh` exercise every Phase 3 endpoint with curl.
+- `scripts/seed/seed.py` exercises banks, liquidity, payments and a batch run through the real API.
 
 ## Not in Phase 3
 - batch-level net settlement;

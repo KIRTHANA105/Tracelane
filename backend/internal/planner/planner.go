@@ -1,5 +1,5 @@
 // Package planner proposes the order in which a batch's payments are attempted
-// (docs/phase3-plan.md §4).
+// (docs/phase3-summary.md).
 //
 // A Planner is pure: it reads only the Snapshot it is given (no database, no
 // clock, no randomness) and returns the same Schedule for the same snapshot,

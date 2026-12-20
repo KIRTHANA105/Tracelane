@@ -3,7 +3,7 @@
 // A scenario never touches baseline data. It reads one consistent snapshot (stored byte for byte, with its
 // SHA-256), sends it with the disruptions to the Python simulator, and saves the answer. Snapshots,
 // scenarios (after their first analysis) and results are append-only, enforced by PostgreSQL triggers;
-// there is no delete or purge endpoint. See docs/phase6-plan.md and docs/phase6-summary.md.
+// there is no delete or purge endpoint. See docs/phase6-summary.md.
 package scenario
 
 import (

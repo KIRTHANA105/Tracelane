@@ -1,6 +1,6 @@
 // Package idempotency implements Idempotency-Key handling shared by every
 // endpoint that creates something financial (POST /payments,
-// POST /accounts/{id}/liquidity). See docs/phase2-plan.md "Idempotency design".
+// POST /accounts/{id}/liquidity). See docs/api.md "Idempotency".
 //
 //   - The key is claimed in the caller's database transaction, so it is stored
 //     only if the request succeeds: a failed request (4xx) leaves no key behind

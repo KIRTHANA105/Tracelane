@@ -38,3 +38,6 @@ coverage/
 .ruff_cache/
 .claude/settings.local.json
 .github/modernize/.runtime/
+
+# Written by `next dev` for AI agents
+frontend/AGENTS.md

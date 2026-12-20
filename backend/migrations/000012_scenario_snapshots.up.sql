@@ -1,4 +1,4 @@
--- ClearSet (SIMULATED). Phase 6: scenario snapshots and saved simulation results. See docs/phase6-plan.md.
+-- ClearSet (SIMULATED). Phase 6: scenario snapshots and saved simulation results. See docs/phase6-summary.md.
 --   * snapshots: the exact bytes of a network snapshot and their SHA-256 (checked here); append-only
 --   * scenarios.base_snapshot_id becomes a foreign key; seed, horizon and slot length are added
 --   * the config of a scenario (its disruptions) can change only until its first result is saved (S11)

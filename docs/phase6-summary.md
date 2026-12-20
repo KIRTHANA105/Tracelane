@@ -1,7 +1,7 @@
 # Phase 6 (Scenario simulation): summary
 
 All data is simulated. A simulation is not a prediction about any real payment system. Plan and decisions:
-[phase6-plan.md](phase6-plan.md). Endpoints: [api.md](api.md#scenarios-what-if-simulation). Open items:
+this summary. Endpoints: [api.md](api.md#scenarios-what-if-simulation). Open items:
 [known-issues.md](known-issues.md#phase-6-scenario-simulation).
 
 ## What was built
@@ -21,7 +21,7 @@ nothing, the executor's reasons), runs a baseline and a disrupted timeline, and 
   Different: both results are kept and the mismatch is flagged.
 - **Limits that fail loudly.** 1,000 banks, 5,000 payments, 4 MB per snapshot, 20 disruptions, 25,000 attempts,
   1,000 stored snapshots (409 `snapshot_limit_reached`), 2 simulations at once (429 with `Retry-After`).
-- `scripts/endpoints-phase6.sh BASE_URL TAG`: a live walkthrough.
+- `scripts/seed/seed.py` creates two scenarios and stores all four strategies for each.
 
 ## Decisions to defend
 

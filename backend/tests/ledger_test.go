@@ -1,7 +1,7 @@
 package tests
 
 // Phase 3 step 1: ledger core. Invariants L2, L3, L7, L10, L10a, L11, L18 (DB part)
-// and the system funding bank. See docs/phase3-plan.md.
+// and the system funding bank. See docs/phase3-summary.md.
 
 import (
 	"context"

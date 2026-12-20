@@ -1,5 +1,5 @@
 // Package batch manages simulated clearing/settlement batches
-// (docs/phase3-plan.md §3–§5, step 5a):
+// (docs/phase3-summary.md§5, step 5a):
 //
 //		create (CREATED) -> calculate (CALCULATED) -> run (RUNNING) -> COMPLETED | FAILED
 //

@@ -133,10 +133,7 @@ cd backend && go test ./...
 
 Tests that call the real analysis service are skipped unless `ANALYSIS_TEST_URL` is set (start the `analysis` image
 with a published port and point the variable at it). The race detector needs cgo and runs in a Go container; the
-exact command is in `CLAUDE.md`'s command list and the phase summaries.
-
-API walkthrough scripts (`scripts/endpoints-phase*.sh BASE_URL TAG`) call every endpoint of a phase with curl and
-print each request; they write simulated data into the running stack.
+exact command is in `PROJECT_RULES.md`'s command list and the phase summaries.
 
 ## Screenshots
 
@@ -154,7 +151,7 @@ _Placeholders: add images under `docs/screenshots/` and link them here._
 
 | Folder / file | What it is |
 |---|---|
-| `CLAUDE.md` | The project's hard rules (integer money, append-only ledger, no fake results) and commands. |
+| `PROJECT_RULES.md` | The project's hard rules (integer money, append-only ledger, no fake results) and commands. |
 | `docker-compose.yml` | Starts postgres, a one-shot migrate, backend, analysis and frontend. |
 | `.env.example` | The settings you copy to `.env` (secrets come from the environment only). |
 | **`backend/`** | The Go API. |
@@ -184,7 +181,7 @@ _Placeholders: add images under `docs/screenshots/` and link them here._
 | `frontend/lib/` | Pure, unit-tested logic: `money.ts`, `report.ts` and `csv.ts` (exports), `recovery.ts`, `http.ts` (error messages), `jsonexact.ts` (exact big integers). |
 | `frontend/tests/` | Node unit tests for `lib/`. |
 | **`docs/`** | `spec.md` (requirements), `plan.md` (phases), `api.md` (every endpoint), `database.md`, `assumptions.md`, `known-issues.md`, and a plan and summary per phase. |
-| **`scripts/`** | `seed/seed.py` (demo data through the API) and `endpoints-phase*.sh` (curl walkthroughs). |
+| **`scripts/`** | `seed/seed.py` (demo data through the API). |
 | `infrastructure/postgres/` | Init script that creates the `clearset_test` database. |
 
 Design decisions worth explaining: money is integer paise everywhere; PostgreSQL enforces the financial invariants

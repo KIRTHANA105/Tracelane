@@ -1,5 +1,5 @@
 // Package settlement settles simulated payments one at a time, each in its own
-// short database transaction. See docs/phase3-plan.md §2–§3.
+// short database transaction. See docs/phase3-summary.md§3.
 //
 // Lock order, the same on every code path that touches these rows:
 //

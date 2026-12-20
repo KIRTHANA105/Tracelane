@@ -164,7 +164,7 @@ type LockedAccount struct {
 // LockAccounts locks the given accounts FOR UPDATE in ascending id order.
 // Every code path that locks more than one account goes through here, so two
 // transactions always request the same rows in the same order and cannot
-// deadlock on each other (phase3-plan §2). Missing ids are absent from the map.
+// deadlock on each other (docs/phase3-summary.md). Missing ids are absent from the map.
 func LockAccounts(ctx context.Context, tx pgx.Tx, ids ...string) (map[string]LockedAccount, error) {
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
@@ -259,7 +259,7 @@ type Shortfall struct {
 }
 
 // Compensate writes the exact mirror of ledger transaction id (debits and
-// credits swapped) as a COMPENSATION, inside tx. Rules (phase3-plan §3a, L10):
+// credits swapped) as a COMPENSATION, inside tx. Rules (docs/phase3-summary.md):
 //   - a COMPENSATION cannot itself be compensated (409);
 //   - each transaction is compensated at most once (409);
 //   - the mirror must not push any participant account below zero (409

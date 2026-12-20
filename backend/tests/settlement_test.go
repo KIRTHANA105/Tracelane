@@ -1,7 +1,7 @@
 package tests
 
 // Phase 3 step 3: settlement executor behaviour (single-threaded).
-// L7, L8, L16, L18 (§3b) and L10a with a real onward payment. docs/phase3-plan.md.
+// L7, L8, L16, L18 (§3b) and L10a with a real onward payment. docs/phase3-summary.md.
 
 import (
 	"context"

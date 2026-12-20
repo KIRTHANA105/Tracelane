@@ -82,7 +82,6 @@ At the very top of the limits the network view exceeds the 10 s timeout and the 
 - Python tests: `docker build --target test -t clearset-analysis:test analysis-service && docker run --rm clearset-analysis:test`
 - Go tests: `go test ./...` with `TEST_DATABASE_URL`. `TestAnalysisWithRealService` is skipped unless
   `ANALYSIS_TEST_URL` is set (README, "Tests").
-- `scripts/endpoints-phase5.sh BASE_URL TAG`
 
 ## Not in Phase 5
 - the visual network page (Phase 8), scenario simulation (Phase 6), recovery strategies (Phase 7);

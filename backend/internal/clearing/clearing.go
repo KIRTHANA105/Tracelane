@@ -1,5 +1,5 @@
 // Package clearing computes gross, bilateral-net and multilateral-net
-// positions for a set of simulated payments (docs/phase3-plan.md §5).
+// positions for a set of simulated payments (docs/phase3-summary.md).
 //
 // Calculate is a pure function: no database, no clock, no randomness. All
 // money is integer minor units, and every list in the result is sorted by

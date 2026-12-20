@@ -41,7 +41,7 @@ func TestSpecExample(t *testing.T) {
 		r.GrossMinor, r.BilateralNetMinor, r.MultilateralNetMinor, r.SavingsMinor, r.SavingsPercent)
 }
 
-// Worked example from docs/phase3-plan.md §5: A->B 100, B->A 70, B->C 50, C->A 40.
+// Worked example from docs/phase3-summary.md: A->B 100, B->A 70, B->C 50, C->A 40.
 func TestWorkedExample(t *testing.T) {
 	avail := map[string]int64{"bank-A": 0, "bank-B": 5, "bank-C": 0}
 	r := mustCalc(t, []Payment{pay("p1", "A", "B", 100), pay("p2", "B", "A", 70), pay("p3", "B", "C", 50), pay("p4", "C", "A", 40)}, avail)

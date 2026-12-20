@@ -1,4 +1,4 @@
--- ClearSet (SIMULATED). Phase 3: financial engine. See docs/phase3-plan.md.
+-- ClearSet (SIMULATED). Phase 3: financial engine. See docs/phase3-summary.md.
 --   * system bank SIMFUND + one FUNDING_SOURCE account per currency: liquidity
 --     top-ups are balanced double entries; all balances sum to 0
 --   * balances change ONLY through ledger entries (trigger), accounts open at 0
@@ -301,7 +301,7 @@ BEGIN
             USING ERRCODE = 'check_violation', CONSTRAINT = 'payments_status_transition';
     END IF;
     -- A reason may change without a status change only while DELAYED
-    -- (the settlement engine reporting a new cause). docs/phase3-plan.md §3b.
+    -- (the settlement engine reporting a new cause). docs/phase3-summary.md.
     IF NEW.status IS NOT DISTINCT FROM OLD.status
        AND NEW.status_reason IS DISTINCT FROM OLD.status_reason
        AND NEW.status <> 'DELAYED' THEN

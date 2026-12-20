@@ -82,7 +82,7 @@ const (
 	auditEntity        = "payment"
 	auditCreated       = "PAYMENT_CREATED"
 	auditStatusChanged = "STATUS_CHANGED"
-	// auditReasonChanged: a DELAYED payment's reason changed, status unchanged (phase3-plan §3b).
+	// auditReasonChanged: a DELAYED payment's reason changed, status unchanged (docs/phase3-summary.md).
 	auditReasonChanged = "STATUS_REASON_CHANGED"
 	// auditSettlementReversed: the settlement was corrected by a compensating
 	// ledger transaction; the payment stays SETTLED (decision 3).
@@ -205,7 +205,7 @@ func RecordSettlementReversed(ctx context.Context, tx pgx.Tx, id, compensationID
 }
 
 // UpdateReason changes the reason of a DELAYED payment without changing its
-// status (docs/phase3-plan.md §3b). The status graph has no DELAYED -> DELAYED
+// status (docs/phase3-summary.md). The status graph has no DELAYED -> DELAYED
 // edge and none is needed: this is not a transition. It writes a
 // STATUS_REASON_CHANGED history row in the same transaction, and does nothing
 // (changed=false) when the reason is already the same, so repeated failures

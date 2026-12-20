@@ -22,7 +22,7 @@ not published.
 
 `/v1/simulate` runs a baseline and a disrupted timeline and returns both (attempts, outcomes, metrics, balances),
 the `SIMULATION_CONFIRMED` affected payments and, separately, the potential exposure of delayed and failed
-payments. It is deterministic: same request, same bytes. Semantics and limits: `docs/phase6-plan.md` §4.
+payments. It is deterministic: same request, same bytes. Semantics and limits: `docs/phase6-summary.md`.
 The Go scenario endpoints call it (`docs/api.md`). At most 25,000 attempts per request (422
 `simulation_too_large`): the worst case answers about 12 MB, inside the Go client's 16 MiB cap
 (`tests/test_simulation_limits.py` measures it).

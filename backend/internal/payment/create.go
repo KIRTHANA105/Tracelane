@@ -122,7 +122,7 @@ type bankInfo struct {
 	system       bool
 }
 
-// create runs the whole creation in one DB transaction. See docs/phase2-plan.md.
+// create runs the whole creation in one DB transaction. See docs/api.md and docs/assumptions.md.
 func create(ctx context.Context, tx pgx.Tx, key, hash string, np NewPayment, now time.Time) (Payment, bool, error) {
 	// 1. Claim the idempotency key. A concurrent request with the same key
 	//    blocks here until this transaction commits or rolls back.

@@ -23,7 +23,7 @@ the reason it was deferred. H1, H2, M1, M2 and M7 are fixed; see
 | L4 | Batch `Get` and the settlement queue read in separate statements without one snapshot, so a concurrent change can give a momentarily inconsistent view. | Read-only and self-correcting on the next read; fix with a REPEATABLE READ read-only transaction. |
 | L5 | The batch list computes a count and a sum subquery for every row. | Fine at simulation sizes (lists are paged, at most 100 rows); denormalise if it shows up in profiling. |
 | L6 | `delay_ms` in results is measured from payment creation, not from the batch run, and api.md does not say so. | A definition choice that needs a decision; documenting or changing it is a small follow-up. |
-| L7 | The L14 row in `phase3-plan.md` §1 omits CANCELLED; the `idempotency` package has no unit tests of its own. | Documentation and coverage only; the idempotency behaviour is covered by the payment and liquidity integration tests. |
+| L7 | The L14 row in the Phase 3 design (since removed from the repo) omitted CANCELLED; the `idempotency` package has no unit tests of its own. | Documentation and coverage only; the idempotency behaviour is covered by the payment and liquidity integration tests. |
 | L8 | The liquidity and compensation endpoints have no authentication: anyone who can reach :8080 can create (simulated) money. | Accepted until the authentication phase; ports are bound to 127.0.0.1 only. |
 
 ## Phase 5 (graph analysis)

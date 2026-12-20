@@ -1,6 +1,6 @@
 package tests
 
-// Phase 3 concurrency tests (docs/phase3-plan.md §1): written BEFORE the real
+// Phase 3 concurrency tests (docs/phase3-summary.md): written BEFORE the real
 // executor and first run against a deliberately naive settler.
 //   A  L4  no negative balance, no DB errors: 30 × ₹100 against ₹1,000
 //   B  L5  no double settlement: 20 settlers on one payment
