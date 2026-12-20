@@ -123,6 +123,14 @@ const TITLES: Record<string, string> = {
   conflicting_disruptions: "A payment cannot be both delayed and failed",
   not_enough_banks: "Extra payments need at least two active banks",
   analysis_unavailable: "The analysis service is not available",
+  optimization_too_large: "Too many payments to optimize",
+  money_too_large_for_optimizer: "Amounts are too large for the optimizer",
+  dependency_self: "A payment cannot depend on itself",
+  dependency_unknown_payment: "A dependency names a payment that is not in the problem",
+  duplicate_dependency: "That dependency is listed twice",
+  required_unknown_payment: "A required payment is not in the problem",
+  duplicate_required: "That payment is required twice",
+  by_slot_beyond_horizon: "The required slot is beyond the scenario's horizon",
   analysis_error: "The analysis service gave an unusable answer",
   snapshot_not_found: "That snapshot does not exist",
   scenario_not_found: "That scenario does not exist",
@@ -176,6 +184,9 @@ export function describeFailure(f: Failure): Readable {
   }
   if (f.code === "snapshot_limit_reached") {
     return { ...base, title: known!, detail: `${num(f.details.stored)} of ${num(f.details.limit)} snapshots are stored. Snapshots are never deleted, so a new scenario cannot take a new snapshot. Reuse a stored one by opening a recent scenario and copying it, or raise SCENARIO_MAX_SNAPSHOTS on the server.`, tone: "warn" };
+  }
+  if (f.code === "optimization_too_large") {
+    return { ...base, title: known!, detail: `This scenario has ${num(f.details.payments)} payments that can settle, and the optimizer takes at most ${num(f.details.max_payments)}, so that solves stay well under its time budget. Nothing was saved. Fail or delay some payments with disruptions in a new scenario, or create the scenario when fewer payments are waiting.`, tone: "warn" };
   }
   if (f.code === "simulation_too_large") {
     return { ...base, title: known!, detail: `The two runs would need more than ${num(f.details.max_attempts)} settlement attempts. Nothing was saved. Shorten the scenario, or remove the increased-volume disruption.`, tone: "warn" };

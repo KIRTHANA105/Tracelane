@@ -13,6 +13,7 @@ import { Card, Empty } from "@/components/dashboard/Card";
 import { LiveBadge, Notice, Page, Chip } from "@/components/ui";
 import { LoadingBlock, ProblemBanner } from "@/components/states";
 import { DisruptionFormView, DisruptionTypePicker, field, type BankOption, type PaymentOption } from "@/components/scenario/DisruptionForm";
+import { CompareStrategies } from "@/components/scenario/CompareStrategies";
 import { AffectedList, BeforeAfter, ExposurePanel, ImpactSummary, RunDetails } from "@/components/scenario/ResultPanels";
 
 type Busy = "create" | "add" | "run" | "replay" | "copy" | "open" | null;
@@ -128,6 +129,14 @@ export function ScenarioView() {
     const fresh = await request<Scenario>("GET", `/scenarios/${scenario.id}`);
     if (fresh.ok) setScenario(fresh.body);
     setBusy(null);
+    recent.reload();
+  };
+
+  // After an optimize run: its first save locks the scenario, so read the scenario again.
+  const refreshScenario = async () => {
+    if (!scenario) return;
+    const fresh = await request<Scenario>("GET", `/scenarios/${scenario.id}`);
+    if (fresh.ok) setScenario(fresh.body);
     recent.reload();
   };
 
@@ -270,6 +279,10 @@ export function ScenarioView() {
           {view?.replay && !running && <ReplayResult replay={view.replay} hash={view.result_hash} />}
           {view?.saved === true && !running && <p className="mt-4 text-[13px] text-olive">Saved as a new result. Its hash is shown in the run details below.</p>}
         </Card>
+      </div>
+
+      <div className="mt-5">
+        <CompareStrategies key={scenario?.id ?? "none"} scenario={scenario} payments={paymentOptions} refOf={refOf} onSaved={() => void refreshScenario()} />
       </div>
 
       {view ? (
