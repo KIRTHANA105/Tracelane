@@ -405,3 +405,212 @@ a new scenario on the same snapshot with `base_snapshot_id`.
 | 502 / 503 | `analysis_error` / `analysis_unavailable` | the service answered badly or is down (10 s timeout) |
 
 Audit events: `SCENARIO_CREATED`, `SCENARIO_DISRUPTION_ADDED`, `SCENARIO_REPLAYED`, `SCENARIO_REPLAY_MISMATCH`.
+
+## Recovery optimization (Phase 7)
+
+SIMULATED RECOVERY PLAN: every result is a plan computed on a scenario's snapshot. Nothing is settled and
+baseline data is never changed.
+
+### POST /scenarios/{id}/optimize
+Runs FIFO, PRIORITY, FEASIBLE_FIRST and CP_SAT on the scenario's disrupted timeline and stores the answer as
+4 `scenario_results` rows (one per strategy, same `run_id`) in one transaction. The database refuses a partial
+run at commit (`scenario_results_run_complete`). Body (all optional):
+
+```json
+{"recovery": {"dependencies": [{"payment_id": "…", "depends_on_payment_id": "…"}],
+              "required": [{"payment_id": "…", "by_slot": 3}],
+              "hard_deadlines": false, "slot_capacity": 5},
+ "settings": {"weights": {"delay": 1, "lateness": 10, "liquidity": 1, "unsettled": 1000},
+              "deterministic_budget_milli": 800, "max_wall_seconds": 15}}
+```
+
+Limits: at most 200 dependencies and 100 required entries; `by_slot` must be within the horizon;
+`slot_capacity` 1..1000; weights 0..100000; budget 10..2000; wall seconds 1..15. A value out of range gives
+400 `validation_failed`. Problems the service refuses give 422 with its code: `optimization_too_large` (more
+than **40** payments can settle), `money_too_large_for_optimizer`, `dependency_unknown_payment`, and so on.
+At capacity the answer is 429 `simulation_capacity_reached` with `Retry-After`.
+
+Response: 201 with a new run. If the same recovery config was already run, it is replayed: same result hash
+gives 200 `saved:false`, `replay.matches:true`; a different hash stores a new run (200,
+`replay.matches:false`, audit `SCENARIO_RECOVERY_REPLAY_MISMATCH`). The head is `scenario_id, run_id, saved,
+result_hash, problem_sha256, engine_version, completed_at, runtime_ms, replay`, then `recovery`.
+
+`POST /scenarios/{id}/analyze` with `{"strategy":"CP_SAT"}` (optionally `recovery`, `settings`) is an
+alias of optimize. `FEASIBLE_FIRST` through analyze is an ordinary simulation (Phase 6 shape).
+
+### GET /scenarios/{id}/comparison
+The latest stored run, 404 `result_not_found` if none. `recovery` is the stored service result, byte for byte;
+`result_hash` = sha256 of those bytes. `runtime_ms` is wall clock, machine-dependent, and **not** part of the
+hash. `recovery_config` is the canonical config the run used.
+
+`recovery.comparison`:
+- `rows[]`: per strategy `strategy, outcome, objective_total, requirements_met, eligible_for_best`.
+- `best_by_objective`: `{objective_total, strategies[]}`, the lowest objective among strategies that have a
+  schedule and meet every requirement; `null` if none qualifies.
+- `optimizer_is_best`: CP_SAT is among `best_by_objective.strategies`.
+- `optimizer_not_best[]`: computed cases where CP_SAT is not best: `NO_SCHEDULE`, `LOWER_OBJECTIVE` (a
+  heuristic beat it, e.g. a stopped search), `WORSE_ON_METRIC` (better objective but worse on a single metric).
+- `optimizer_notes[]`: `NOT_PROVEN_OPTIMAL`, `WALL_CLOCK_LIMIT`.
+
+Outcomes: `COMPLETED` (heuristics), `OPTIMAL`, `FEASIBLE`, `INFEASIBLE` (with reasons, no schedule),
+`NO_SOLUTION_FOUND`.
+
+Real example (live run on simulated dev data, 2026-12-20; long arrays shortened with "…"):
+
+```json
+{
+  "scenario_id": "9df87364-58e0-48e4-8f2a-01a54962dcdc",
+  "run_id": "1760ba46-1a4d-4957-b009-4ce22d77e53e",
+  "result_hash": "a8705d0f6026ce74d2b0cfddc162283e5feb0dea6ee1a0fc46f69130923bcb57",
+  "problem_sha256": "d9fed8c90b92c2733bc75785cc5d3cef22a121ec593f1f50eb6ec7cb9a9d4dd4",
+  "engine_version": "rec-1+ortools-9.15.6755",
+  "completed_at": "2026-12-20T02:56:12.132939Z",
+  "recovery_config": {
+    "recovery": {},
+    "settings": {}
+  },
+  "runtime_ms": {
+    "CP_SAT": 9,
+    "FEASIBLE_FIRST": 0,
+    "FIFO": 0,
+    "PRIORITY": 0
+  },
+  "recovery": {
+    "engine_version": "rec-1+ortools-9.15.6755",
+    "label": "SIMULATED_RECOVERY_PLAN",
+    "disclaimer": "Simulated recovery plans for this snapshot, scenario and settings only. Not a prediction about any real payment system. The optimizer minimizes the documented objective within its budget; it is not guaranteed to be the best on every metric, and it may stop at its limit or find no schedule.",
+    "problem": {
+      "sha256": "d9fed8c90b92c2733bc75785cc5d3cef22a121ec593f1f50eb6ec7cb9a9d4dd4",
+      "seed": 7,
+      "horizon_slots": 10,
+      "slot_minutes": 60,
+      "payment_count": 50,
+      "eligible_count": 39,
+      "weights": {
+        "delay": 1,
+        "lateness": 10,
+        "liquidity": 1,
+        "unsettled": 1000
+      }
+    },
+    "strategies": [
+      "\u2026 FIFO, PRIORITY, FEASIBLE_FIRST blocks (same shape) \u2026",
+      {
+        "strategy": "CP_SAT",
+        "outcome": "OPTIMAL",
+        "has_schedule": true,
+        "requirements_met": true,
+        "unmet_requirements": [],
+        "objective": {
+          "total": 101363,
+          "delay_cost": 0,
+          "lateness_cost": 0,
+          "liquidity_cost": 3,
+          "unsettled_cost": 101360
+        },
+        "metrics": {
+          "payments_total": 50,
+          "settled_count": 3,
+          "unsettled_count": 36,
+          "failed_count": 11,
+          "rejected_count": 0,
+          "settled_amount_minor": 15000,
+          "unsettled_amount_minor": 10802992,
+          "completion_basis_points": 600,
+          "total_delay_slots": 0,
+          "average_delay_milli_slots": 0,
+          "max_delay_slots": 0,
+          "peak_liquidity_requirement_minor": 15000,
+          "peak_liquidity_by_bank": "\u2026 {bank_id: minor units} \u2026",
+          "priority_weighted_lateness": 0,
+          "late_settled_count": 0,
+          "unsettled_past_deadline_count": 0,
+          "recovery_slots": 1,
+          "recovery_minutes": 60
+        },
+        "solver": {
+          "status": "OPTIMAL",
+          "ortools_version": "9.15.6755",
+          "num_workers": 1,
+          "random_seed": 7,
+          "deterministic_budget_milli": 800,
+          "max_wall_seconds": 15,
+          "objective": 101363,
+          "solver_reported_objective": 101363,
+          "objective_bound": 101363,
+          "gap": 0,
+          "deterministic_time_milli": 0,
+          "conflicts": 0,
+          "branches": 0
+        },
+        "reproducible": true,
+        "schedule": [
+          {
+            "seq": 1,
+            "payment_id": "6a7ed5ed-6576-41b4-b37a-5da53338c3bb",
+            "external_ref": "SIM-Y1-5",
+            "slot": 0,
+            "earliest_slot": 0,
+            "delay_slots": 0,
+            "late_slots": 0,
+            "payer_balance_before_minor": 10000
+          },
+          "\u2026"
+        ],
+        "unsettled": [
+          {
+            "payment_id": "02265fca-6c80-4fc8-aeb7-5593c0815401",
+            "reason": "NOT_SCHEDULED: the optimizer's schedule leaves this payment unsettled"
+          },
+          "\u2026"
+        ],
+        "explanation": "\u2026"
+      }
+    ],
+    "comparison": {
+      "rows": [
+        {
+          "strategy": "FIFO",
+          "outcome": "COMPLETED",
+          "objective_total": 101363,
+          "requirements_met": true,
+          "eligible_for_best": true
+        },
+        {
+          "strategy": "PRIORITY",
+          "outcome": "COMPLETED",
+          "objective_total": 101363,
+          "requirements_met": true,
+          "eligible_for_best": true
+        },
+        {
+          "strategy": "FEASIBLE_FIRST",
+          "outcome": "COMPLETED",
+          "objective_total": 101363,
+          "requirements_met": true,
+          "eligible_for_best": true
+        },
+        {
+          "strategy": "CP_SAT",
+          "outcome": "OPTIMAL",
+          "objective_total": 101363,
+          "requirements_met": true,
+          "eligible_for_best": true
+        }
+      ],
+      "best_by_objective": {
+        "objective_total": 101363,
+        "strategies": [
+          "FIFO",
+          "PRIORITY",
+          "FEASIBLE_FIRST",
+          "CP_SAT"
+        ]
+      },
+      "optimizer_is_best": true,
+      "optimizer_not_best": [],
+      "optimizer_notes": []
+    }
+  }
+}
+```

@@ -223,8 +223,8 @@ func TestAnalyzeRequestErrors(t *testing.T) {
 	}{
 		{map[string]any{}, 400, "validation_failed"},
 		{map[string]any{"strategy": "RANDOM"}, 400, "validation_failed"},
-		{map[string]any{"strategy": "FEASIBLE_FIRST"}, 422, "strategy_not_available"},
-		{map[string]any{"strategy": "cp_sat"}, 422, "strategy_not_available"},
+		{map[string]any{"strategy": "FEASIBLE_FIRST", "recovery": map[string]any{}}, 400, "validation_failed"},
+		{map[string]any{"strategy": "cp_sat", "settings": map[string]any{"max_wall_seconds": 99}}, 400, "validation_failed"},
 		{map[string]any{"strategy": "FIFO", "seed": 5}, 400, "validation_failed"},
 	} {
 		if r := c.do("POST", "/api/v1/scenarios/"+id+"/analyze", tc.body, nil); r.Status != tc.status || r.errCode() != tc.code {

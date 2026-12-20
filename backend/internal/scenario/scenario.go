@@ -66,8 +66,9 @@ func (l Limits) withDefaults() Limits {
 	return l
 }
 
-// Strategies a simulation can use (the real executor's FIFO and PRIORITY). FEASIBLE_FIRST and CP_SAT are Phase 7.
-var Strategies = []string{"FIFO", "PRIORITY"}
+// Strategies a simulation (analyze) can use. CP_SAT is a planning strategy: analyze with CP_SAT is an alias of
+// POST /scenarios/{id}/optimize, and its results are read with GET /scenarios/{id}/comparison.
+var Strategies = []string{"FIFO", "PRIORITY", "FEASIBLE_FIRST"}
 
 // SnapshotInfo describes a stored snapshot. The bytes themselves are never returned.
 type SnapshotInfo struct {

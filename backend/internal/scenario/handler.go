@@ -36,6 +36,8 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger, clien
 	mux.HandleFunc("GET /api/v1/scenarios/{id}", api.Handler(logger, h.get))
 	mux.HandleFunc("POST /api/v1/scenarios/{id}/disruptions", api.Handler(logger, h.addDisruption))
 	mux.HandleFunc("POST /api/v1/scenarios/{id}/analyze", api.Handler(logger, h.analyze))
+	mux.HandleFunc("POST /api/v1/scenarios/{id}/optimize", api.Handler(logger, h.optimize))
+	mux.HandleFunc("GET /api/v1/scenarios/{id}/comparison", api.Handler(logger, h.comparison))
 }
 
 // acquire takes a simulation slot, or answers 429 at once: simulations are CPU-bound in the one analysis
@@ -311,7 +313,7 @@ type savedResult struct {
 func latestResult(ctx context.Context, q db.DBTX, scenarioID, strategy string) (savedResult, error) {
 	var r savedResult
 	err := q.QueryRow(ctx, `SELECT id, strategy, engine_version, result_hash, completed_at, result_bytes
-		FROM scenario_results WHERE scenario_id = $1 AND strategy = $2 ORDER BY completed_at DESC, id DESC LIMIT 1`,
+		FROM scenario_results WHERE scenario_id = $1 AND strategy = $2 AND run_id IS NULL ORDER BY completed_at DESC, id DESC LIMIT 1`,
 		scenarioID, strategy).Scan(&r.ID, &r.Strategy, &r.EngineVersion, &r.Hash, &r.CompletedAt, &r.Bytes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return savedResult{}, nil
@@ -485,7 +487,9 @@ func (h *Handler) addDisruption(w http.ResponseWriter, r *http.Request) error {
 // ---- POST /scenarios/{id}/analyze --------------------------------------------------
 
 type analyzeRequest struct {
-	Strategy string `json:"strategy"`
+	Strategy string          `json:"strategy"`
+	Recovery *recoveryConfig `json:"recovery"` // CP_SAT only (alias of optimize)
+	Settings *settings       `json:"settings"` // CP_SAT only
 }
 
 // simulationHead is the part of the simulator's answer that is checked and summarised; the rest is stored as is.
@@ -530,13 +534,14 @@ func (h *Handler) analyze(w http.ResponseWriter, r *http.Request) error {
 	}
 	strategy := strings.ToUpper(strings.TrimSpace(req.Strategy))
 	switch strategy {
-	case "FIFO", "PRIORITY":
-	case "FEASIBLE_FIRST", "CP_SAT":
-		return api.NewError(http.StatusUnprocessableEntity, "strategy_not_available",
-			fmt.Sprintf("strategy %s is not available yet (planned for Phase 7); use FIFO or PRIORITY", strategy)).
-			WithDetails(map[string]any{"strategy": strategy, "available": Strategies})
+	case "CP_SAT":
+		return h.optimizeFromAnalyze(w, r, id, req)
+	case "FIFO", "PRIORITY", "FEASIBLE_FIRST":
+		if req.Recovery != nil || req.Settings != nil {
+			return api.Validation([]api.FieldError{{Field: "recovery", Message: "recovery and settings are only accepted with strategy CP_SAT"}})
+		}
 	default:
-		return api.Validation([]api.FieldError{{Field: "strategy", Message: "must be one of FIFO, PRIORITY"}})
+		return api.Validation([]api.FieldError{{Field: "strategy", Message: "must be one of FIFO, PRIORITY, FEASIBLE_FIRST, CP_SAT"}})
 	}
 
 	release, err := h.acquire()

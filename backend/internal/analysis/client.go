@@ -75,7 +75,7 @@ func (c *Client) unusable(path string, cause error) error {
 // Failures are client-safe *api.Error values: 503 analysis_unavailable or 502
 // analysis_error.
 func (c *Client) Post(ctx context.Context, path string, body any) (json.RawMessage, error) {
-	return c.post(ctx, path, body, false)
+	return c.post(ctx, path, body, false, c.Timeout)
 }
 
 // PostScenario is Post for the scenario endpoints (/v1/simulate, /v1/validate). The difference: a 422 that
@@ -83,7 +83,13 @@ func (c *Client) Post(ctx context.Context, path string, body any) (json.RawMessa
 // valid answer, and is returned as the same 422 for the API's client. A 422 validation_failed still means
 // that this side built a request the service refuses, and stays a 502.
 func (c *Client) PostScenario(ctx context.Context, path string, body any) (json.RawMessage, error) {
-	return c.post(ctx, path, body, true)
+	return c.post(ctx, path, body, true, c.Timeout)
+}
+
+// PostScenarioWithin is PostScenario with its own timeout: /v1/recover runs the optimizer, whose wall-clock
+// ceiling (15 s) is above the default timeout. The caller keeps it below the API's request deadline.
+func (c *Client) PostScenarioWithin(ctx context.Context, path string, body any, timeout time.Duration) (json.RawMessage, error) {
+	return c.post(ctx, path, body, true, timeout)
 }
 
 // refusal reads the service's error envelope of a scenario it cannot simulate.
@@ -102,12 +108,12 @@ func refusal(out []byte) *api.Error {
 	return api.NewError(http.StatusUnprocessableEntity, env.Error.Code, env.Error.Message).WithDetails(env.Error.Details)
 }
 
-func (c *Client) post(ctx context.Context, path string, body any, scenario bool) (json.RawMessage, error) {
+func (c *Client) post(ctx context.Context, path string, body any, scenario bool, timeout time.Duration) (json.RawMessage, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
@@ -141,13 +147,17 @@ func (c *Client) post(ctx context.Context, path string, body any, scenario bool)
 	// The service owns the response schema. We check only that this is a JSON
 	// object carrying the disclaimer: graph findings must never reach a client
 	// without saying they are potential exposure.
+	// /v1/recover wraps its deterministic result as {"result": {..., "disclaimer"}, "timing"}.
 	var head struct {
 		Disclaimer string `json:"disclaimer"`
+		Result     struct {
+			Disclaimer string `json:"disclaimer"`
+		} `json:"result"`
 	}
 	if err := json.Unmarshal(out, &head); err != nil {
 		return nil, c.unusable(path, fmt.Errorf("not a JSON object: %w", err))
 	}
-	if head.Disclaimer == "" {
+	if head.Disclaimer == "" && head.Result.Disclaimer == "" {
 		return nil, c.unusable(path, errors.New("response has no disclaimer"))
 	}
 	return out, nil
